@@ -54,6 +54,8 @@
     "framer-motion": "^12.4.7",
     "idb-keyval": "^6.3.0",
     "input-otp": "^1.2.4",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^0.507.0",
     "mammoth": "^1.12.1",
     "next-themes": "^0.3.0",

@@ -17,6 +17,7 @@ import Terms from "./pages/Terms";
 import NotFound from "./pages/NotFound";
 import MySpace from "./pages/MySpace";
 import Share from "./pages/Share";
+import AnalyticsDashboard from "./pages/AnalyticsDashboard";
 import { InstallPrompt } from "@/components/InstallPrompt";
 
 const queryClient = new QueryClient();
@@ -51,6 +52,7 @@ const App = () => {
                 <Route path="/space" element={<MySpace />} />
                 <Route path="/share" element={<Share />} />
                 <Route path="/incoming-shares" element={<Share />} />
+                <Route path="/dashboard" element={<AnalyticsDashboard />} />
                 <Route path="/direct" element={<Index />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>

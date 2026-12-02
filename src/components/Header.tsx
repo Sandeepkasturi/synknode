@@ -1,6 +1,7 @@
 import React from 'react';
 import { Moon, Sun, Send, ListChecks, ChartNoAxesColumn, Settings, ShieldCheck, Bell } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandMark } from '@/components/BrandMark';
@@ -8,18 +9,34 @@ import { toast } from 'sonner';
 
 export const Header: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
+  const { hasAnalyticsAccess } = useAuth();
   const { pathname, search } = useLocation();
   const view = new URLSearchParams(search).get('view') || 'transfer';
   const nav = [
     { to: '/', label: 'Transfer', mobile: 'Transfer', icon: Send, key: 'transfer' },
     { to: '/?view=activity', label: 'Activity', mobile: 'Activity', icon: ListChecks, key: 'activity' },
-    { to: '/?view=analytics', label: 'Analytics', mobile: 'Analytics', icon: ChartNoAxesColumn, key: 'analytics' },
+    {
+      to: hasAnalyticsAccess ? '/dashboard' : '/?view=analytics',
+      label: 'Analytics',
+      mobile: 'Analytics',
+      icon: ChartNoAxesColumn,
+      key: 'analytics',
+    },
     { to: '/?view=settings', label: 'Settings', mobile: 'Settings', icon: Settings, key: 'settings' },
   ];
   const links = (mobile = false) => nav.map(item => {
     const Icon = item.icon;
-    const active = pathname === '/' && view === item.key;
-    return <Button key={item.key} asChild variant="ghost" className={`${mobile ? 'bottom-nav-link' : 'rail-link'} ${active ? 'is-active' : ''}`}><Link to={item.to} aria-current={active ? 'page' : undefined}><Icon className="h-4 w-4" /><span>{item.label}</span></Link></Button>;
+    const active =
+      (item.key === 'analytics' && pathname === '/dashboard') ||
+      (pathname === '/' && view === item.key);
+    return (
+      <Button key={item.key} asChild variant="ghost" className={`${mobile ? 'bottom-nav-link' : 'rail-link'} ${active ? 'is-active' : ''}`}>
+        <Link to={item.to} aria-current={active ? 'page' : undefined}>
+          <Icon className="h-4 w-4" />
+          <span>{item.label}</span>
+        </Link>
+      </Button>
+    );
   });
   return <>
     <header className="app-header">
@@ -32,7 +49,7 @@ export const Header: React.FC = () => {
           <Bell />
           <span className="topbar-notification-dot" />
         </button>
-        <Link to="/?view=settings" className="topbar-avatar" aria-label="Open settings">S</Link>
+        <Link to={hasAnalyticsAccess ? '/dashboard' : '/?view=settings'} className="topbar-avatar" aria-label={hasAnalyticsAccess ? 'Open executive dashboard' : 'Open settings'}>S</Link>
       </div>
     </header>
     <nav className="bottom-navigation" aria-label="Mobile primary navigation">{links(true)}</nav>
