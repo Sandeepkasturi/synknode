@@ -24,6 +24,7 @@ export type Database = {
           phone_number: string | null
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           added_by?: string | null
           created_at?: string | null
@@ -52,6 +53,7 @@ export type Database = {
           owner_id: string
           peer_code: string
         }
+        ComputedFields: never
         Insert: {
           device_label: string
           id?: string
@@ -81,6 +83,7 @@ export type Database = {
           source_file_id: string | null
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           downloaded?: boolean | null
@@ -113,6 +116,7 @@ export type Database = {
           display_name: string | null
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string | null
@@ -146,6 +150,7 @@ export type Database = {
           wants_upgrade: string
           wants_upgrade_detail: string | null
         }
+        ComputedFields: never
         Insert: {
           accounts_opinion: string
           additional_comments?: string | null
@@ -195,6 +200,7 @@ export type Database = {
           user_agent: string | null
           visitor_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -216,6 +222,7 @@ export type Database = {
           note: string | null
           source: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -240,6 +247,7 @@ export type Database = {
           sender_name: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_name: string
@@ -270,6 +278,7 @@ export type Database = {
           owner_id: string
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_name: string
@@ -296,6 +305,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -313,12 +323,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-  check_sender_daily_quota: {
-  Args: { p_sender_name: string; p_new_bytes: number; p_daily_limit_gb?: number }
-  Returns: Json
-  }
-  expire_stale_transfers: { Args: never; Returns: number }
-  get_site_analytics: { Args: never; Returns: Json }
+      expire_stale_transfers: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      get_site_analytics: { Args: Record<PropertyKey, never>; Returns: Json }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -326,7 +335,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      keep_backend_awake: { Args: never; Returns: undefined }
+      keep_backend_awake: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin" | "editor"
