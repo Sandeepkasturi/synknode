@@ -73,7 +73,7 @@ const MySpace: React.FC = () => {
         p_daily_limit_gb: LIMITS.DEFAULT_DAILY_LIMIT_GB,
       });
       if (quotaError) throw new Error("Could not verify your rolling 24-hour transfer quota. Please retry after the quota service is available.");
-      if (!quota || typeof quota !== "object" || !("allowed" in quota) || quota.allowed !== true) {
+      if (!quota || typeof quota !== "object" || Array.isArray(quota) || !("allowed" in quota) || quota.allowed !== true) {
         throw new Error("This transfer exceeds your rolling 24-hour allowance.");
       }
       for (const f of chosen) await sendUserFileToReceiver(f, senderName);

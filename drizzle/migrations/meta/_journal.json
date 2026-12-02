@@ -36,6 +36,13 @@
       "when": 1792051282029,
       "tag": "0004_user_space_storage_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796227145014,
+      "tag": "0005_secure_role_check",
+      "breakpoints": true
     }
   ]
 }

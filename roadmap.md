@@ -37,3 +37,8 @@
 - [ ] Match the supplied mobile reference and adapt its hierarchy for desktop
 - [ ] Apply the requested warm, light palette across desktop and mobile
 - [ ] Verify key screens at desktop and mobile sizes
+
+## Selected security findings (Dec 2)
+- [x] Restrict role checks to signed-in users and their own account
+- [ ] Protect receiver login, transfer records, file storage, and visitor analytics with a server-mediated access flow — waiting for approval because this replaces current public access paths
+- [ ] Re-scan and update only the findings selected for this request
