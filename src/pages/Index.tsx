@@ -10,19 +10,16 @@ import { ProfileDashboardSection } from "@/components/device/ProfileDashboardSec
 import { ProfileFeedbackSection } from "@/components/feedback/ProfileFeedbackSection";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
 import { Button } from "@/components/ui/button";
-import { BrandMark } from "@/components/BrandMark";
-import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { usePwaInstall } from "@/lib/pwaInstall";
 import { toast } from "sonner";
 import { LoginDialog } from "@/components/auth/LoginDialog";
 import { InstallPrompt } from "@/components/InstallPrompt";
-import { Download, Moon, Sun, Info, Sparkles, Shield, FileText, BarChart3, Lock, LogOut } from "lucide-react";
+import { Download, BarChart3, Lock, LogOut } from "lucide-react";
 
 const Index: React.FC = () => {
   const [params] = useSearchParams();
   const view = params.get("view") || "transfer";
-  const { theme, toggleTheme } = useTheme();
   const { user, hasAnalyticsAccess, signOut } = useAuth();
   const { canOneClickInstall, isInstalled, platform, instructions, triggerInstall } = usePwaInstall();
   const [showLogin, setShowLogin] = useState(false);
@@ -95,28 +92,14 @@ const Index: React.FC = () => {
           {view === "settings" && (
             <>
               <div className="workspace-heading">
-                <h1>Profile &amp; Settings</h1>
-                <p>Manage your registered username, real SRGEC send activity, appearance, and feedback.</p>
+                <h1>Profile</h1>
+                <p>Your registered handle, shared SRGEC data activity, and executive feedback.</p>
               </div>
 
               <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr] items-start">
                 <ProfileDashboardSection onOpenIdentityDialog={() => setShowEditIdentity(true)} />
 
-                <div className="space-y-3">
-                  <div className="settings-row">
-                    <span className="flex items-center gap-3 text-sm font-medium">
-                      {theme === "dark" ? (
-                        <Moon className="h-4 w-4 text-primary" />
-                      ) : (
-                        <Sun className="h-4 w-4 text-primary" />
-                      )}
-                      Appearance
-                    </span>
-                    <Button variant="outline" onClick={toggleTheme} className="rounded-full h-9">
-                      {theme === "dark" ? "Dark theme" : "Light theme"}
-                    </Button>
-                  </div>
-
+                <div className="space-y-4">
                   {!isInstalled && (
                     <div className="settings-row flex-wrap gap-3">
                       <span className="flex items-center gap-3 text-sm font-medium">
@@ -184,45 +167,8 @@ const Index: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    {[
-                      { to: "/features", label: "Features", icon: Sparkles },
-                      { to: "/about", label: "About", icon: Info },
-                      { to: "/privacy", label: "Privacy", icon: Shield },
-                      { to: "/terms", label: "Terms", icon: FileText },
-                    ].map(({ to, label, icon: Icon }) => (
-                      <Button
-                        asChild
-                        key={to}
-                        variant="ghost"
-                        className="settings-row justify-between h-auto font-medium hover:bg-primary/5"
-                      >
-                        <Link to={to} className="flex items-center justify-between w-full">
-                          <span className="flex items-center gap-3">
-                            <Icon className="h-4 w-4 text-primary" />
-                            {label}
-                          </span>
-                          <span className="text-muted-foreground">›</span>
-                        </Link>
-                      </Button>
-                    ))}
-                  </div>
-
-                  <div className="glass-card p-5 flex items-center gap-4">
-                    <BrandMark animated={false} />
-                    <div>
-                      <p className="text-sm font-semibold">SynkNode</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Secure, instant file transfer — built by{" "}
-                        <span className="text-primary font-medium">Sandeep Kasturi</span>
-                      </p>
-                    </div>
-                  </div>
+                  <ProfileFeedbackSection />
                 </div>
-              </div>
-
-              <div className="mt-5">
-                <ProfileFeedbackSection />
               </div>
             </>
           )}

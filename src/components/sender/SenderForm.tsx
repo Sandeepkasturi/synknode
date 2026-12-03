@@ -1,17 +1,12 @@
 import React, { useState, useCallback, useEffect } from "react";
 import { useDropzone } from "react-dropzone";
 import {
-  Building2,
   CheckCircle2,
   CloudUpload,
   File,
-  Laptop,
   ListChecks,
-  LockKeyhole,
   Plus,
-  ScanLine,
   Send,
-  ShieldCheck,
   User,
   UserCheck,
   X,
@@ -66,8 +61,8 @@ const CircularProgressRing: React.FC<{ percent: number }> = ({ percent }) => {
 };
 
 export const SenderForm: React.FC = () => {
-  const { identity, deviceLabel, checkUsername, saveDeviceUsername } = useDeviceIdentity();
-  const { openScanner, pendingScanFiles, consumePendingScanFiles } = useScanner();
+  const { identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
+  const { pendingScanFiles, consumePendingScanFiles } = useScanner();
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [name, setName] = useState<string>(
@@ -112,8 +107,8 @@ export const SenderForm: React.FC = () => {
         (f) => !seen.has(`${f.name}|${f.size}|${f.lastModified}`),
       );
       const skipped = validFiles.length - fresh.length;
-      if (fresh.length > 0) toast.success(`${fresh.length} file(s) staged for SRGEC`);
-      if (skipped > 0) toast.info(`${skipped} file(s) already in your send box`);
+      if (fresh.length > 0) toast.success(`${fresh.length} file(s) ready to send`);
+      if (skipped > 0) toast.info(`${skipped} file(s) already added`);
       return [...prev, ...fresh];
     });
   }, []);
@@ -131,11 +126,11 @@ export const SenderForm: React.FC = () => {
   const handleSend = async () => {
     const cleanName = name.trim();
     if (!cleanName) {
-      toast.error("Please enter or register your unique username");
+      toast.error("Please enter your username first");
       return;
     }
     if (selectedFiles.length === 0) {
-      toast.error("Please select or scan files to send to SRGEC");
+      toast.error("Please choose files to send to SRGEC");
       return;
     }
 
@@ -145,7 +140,7 @@ export const SenderForm: React.FC = () => {
       setCheckingName(false);
       toast.error(avail.reason, {
         description: avail.suggestions.length
-          ? `Available suggestions: ${avail.suggestions.map((s) => `@${s}`).join(", ")}`
+          ? `Available: ${avail.suggestions.map((s) => `@${s}`).join(", ")}`
           : undefined,
       });
       return;
@@ -192,11 +187,11 @@ export const SenderForm: React.FC = () => {
         <div className="space-y-4">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <Avatar3D avatarId={identity?.avatarId} name={name || "Device"} size="md" online />
+              <Avatar3D avatarId={identity?.avatarId} name={name || "Device"} size="sm" online />
               <div className="min-w-0">
                 <p className="text-xs font-bold text-foreground truncate">@{name} → SRGEC</p>
                 <p className="font-mono text-[11px] text-muted-foreground">
-                  {transferProgress.status === "connecting" ? "Preparing queue…" : "Uploading to SRGEC"}
+                  {transferProgress.status === "connecting" ? "Preparing upload…" : "Sending files"}
                 </p>
               </div>
             </div>
@@ -207,7 +202,7 @@ export const SenderForm: React.FC = () => {
 
           <div className="grid grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-3 px-2 text-center">
             <div className="border-r border-[var(--border-hairline)]">
-              <p className="text-[10.5px] text-muted-foreground">Items</p>
+              <p className="text-[10.5px] text-muted-foreground">Files</p>
               <strong className="mt-0.5 block font-mono text-sm font-bold">
                 {transferProgress.batch
                   ? `${transferProgress.batch.completedCount} / ${transferProgress.items.length || selectedFiles.length}`
@@ -215,7 +210,7 @@ export const SenderForm: React.FC = () => {
               </strong>
             </div>
             <div className="border-r border-[var(--border-hairline)]">
-              <p className="text-[10.5px] text-muted-foreground">Size</p>
+              <p className="text-[10.5px] text-muted-foreground">Total</p>
               <strong className="mt-0.5 block font-mono text-sm font-bold">
                 {transferProgress.batch
                   ? formatFileSize(transferProgress.batch.totalBytes)
@@ -234,16 +229,14 @@ export const SenderForm: React.FC = () => {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                File details
-              </h3>
+              <h3 className="text-xs font-semibold text-muted-foreground">Uploading</h3>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={cancelTransfer}
                 className="h-7 rounded-lg text-xs text-destructive"
               >
-                Cancel upload
+                Cancel
               </Button>
             </div>
 
@@ -282,7 +275,7 @@ export const SenderForm: React.FC = () => {
           <CheckCircle2 className="completion-icon" />
           <h2 className="mt-4 text-xl font-bold text-foreground">Sent to SRGEC</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Queued for delivery as <span className="font-mono font-semibold text-foreground">@{name}</span>
+            Delivered as <span className="font-mono font-semibold text-foreground">@{name}</span>
           </p>
           <div className="receipt-details">
             <div>
@@ -296,7 +289,7 @@ export const SenderForm: React.FC = () => {
               <strong>SRGEC</strong>
             </div>
             <div>
-              <p>Sent at</p>
+              <p>Sent</p>
               <strong>
                 {receipt.date.toLocaleString([], {
                   month: "short",
@@ -314,129 +307,111 @@ export const SenderForm: React.FC = () => {
               className="rounded-lg h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
             >
               <Send className="h-4 w-4 mr-1.5" />
-              Send more files
+              Send more
             </Button>
             <Button asChild variant="outline" className="rounded-lg h-10">
               <Link to="/?view=activity">
                 <ListChecks className="h-4 w-4 mr-1.5" />
-                View Activity
+                Activity
               </Link>
             </Button>
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
-          {/* Sender Identity Strip (IP hidden) */}
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5 space-y-3 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <Avatar3D
-                  avatarId={identity?.avatarId}
-                  name={name || "Device"}
-                  size="sm"
-                  online={Boolean(identity)}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-foreground truncate">
-                    {identity ? `@${identity.username}` : "Sender Identity"}
-                  </p>
-                  <p className="text-[10.5px] text-muted-foreground flex items-center gap-1 min-w-0">
-                    <Laptop className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{identity?.deviceLabel || deviceLabel}</span>
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
+        <div className="space-y-3.5">
+          {/* Compact 1-Row Sender Field (straight to the point) */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIdentityDialogOpen(true)}
+              title="Change 3D avatar or check username availability"
+              aria-label="Edit sender avatar or handle"
+              className="shrink-0 rounded-xl transition-transform hover:scale-105"
+            >
+              <Avatar3D
+                avatarId={identity?.avatarId}
+                name={name || "Device"}
                 size="sm"
-                onClick={() => setIdentityDialogOpen(true)}
-                className="rounded-lg h-8 px-3 text-[11px] font-semibold shrink-0 whitespace-nowrap"
-              >
-                <UserCheck className="h-3.5 w-3.5 mr-1 text-[#2563EB]" />
-                {identity ? "Change Handle" : "Register Handle"}
-              </Button>
+                online={Boolean(identity)}
+              />
+            </button>
+
+            <div className="relative flex-1 min-w-0">
+              <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                id="sender-name"
+                aria-label="Sender username"
+                placeholder="Your username"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="pl-9 h-11 rounded-xl bg-[var(--bg-subtle)]/70 border-[var(--border-hairline)] text-sm font-medium"
+                disabled={busy}
+              />
             </div>
 
-            <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="relative min-w-0">
-                <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="sender-name"
-                  placeholder="Enter unique username"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="pl-9 h-10 rounded-lg bg-[var(--bg-surface)] w-full text-sm"
-                  disabled={busy}
-                />
-              </div>
-              <div className="destination-panel py-2 px-3 min-w-0 bg-[var(--bg-surface)]">
-                <Building2 className="h-4 w-4 shrink-0 text-[#2563EB]" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold truncate">To: SRGEC</p>
-                  <p className="font-mono text-[10px] text-muted-foreground truncate">
-                    UNLIMITED FILES &amp; SIZE
-                  </p>
-                </div>
-                <span className="secure-badge shrink-0 whitespace-nowrap">
-                  <ShieldCheck /> Verified
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Industrial Precision Tactile Dropzone */}
-          <div {...getRootProps()} className={cn("file-dropzone", isDragActive && "is-dragging")}>
-            <input {...getInputProps()} aria-label="Select files" disabled={busy} />
-            <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[#2563EB]">
-              <CloudUpload className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-semibold text-foreground">Drop files here or click to browse</p>
-            <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-              UNLIMITED FILES · UNLIMITED FILE SIZE · SRGEC QUEUE
-            </p>
-            <div className="file-type-badges" aria-label="Supported file types">
-              <span>PDF</span>
-              <span>DOCX</span>
-              <span>ZIP</span>
-              <span>MEDIA</span>
-              <span>ALL TYPES</span>
-            </div>
-          </div>
-
-          {/* Inline Scan to Document Quick Bar */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2">
-            <span className="text-xs text-muted-foreground">
-              Need to digitize papers, ID cards, or notes?
-            </span>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
-              onClick={openScanner}
-              className="rounded-lg h-8 text-xs font-semibold text-[#2563EB] shrink-0"
+              onClick={() => setIdentityDialogOpen(true)}
+              className="h-11 px-3.5 rounded-xl text-xs font-semibold shrink-0"
             >
-              <ScanLine className="h-3.5 w-3.5 mr-1.5" />
-              Scan to Document
+              <UserCheck className="h-3.5 w-3.5 sm:mr-1.5 text-[#2563EB]" />
+              <span className="hidden sm:inline">{identity ? "Handle" : "Claim"}</span>
             </Button>
           </div>
 
+          {/* Focused Minimal Tactile Dropzone */}
+          <div
+            {...getRootProps()}
+            className={cn(
+              "file-dropzone py-9 sm:py-11 transition-all",
+              isDragActive && "is-dragging",
+            )}
+          >
+            <input {...getInputProps()} aria-label="Select files to send to SRGEC" disabled={busy} />
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2563EB]/10 text-[#2563EB]">
+              <CloudUpload className="h-6 w-6" />
+            </div>
+            <p className="text-sm sm:text-base font-bold text-foreground">
+              {selectedFiles.length > 0 ? "Add more files" : "Tap to browse or drop files"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Any file format · Unlimited files &amp; size
+            </p>
+          </div>
+
+          {/* Selected Files Queue */}
           {selectedFiles.length > 0 && (
-            <>
-              <div className="selected-summary">
-                <span className="font-mono text-xs font-semibold">
-                  {selectedFiles.length} FILE(S) · {formatFileSize(totalSize)}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-semibold text-foreground">
+                  {selectedFiles.length} {selectedFiles.length === 1 ? "file" : "files"} · {formatFileSize(totalSize)}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSelectedFiles([])}
-                  className="text-destructive h-7 rounded-lg text-xs"
-                >
-                  Clear all
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={open}
+                    className="h-7 px-2 text-xs font-semibold text-[#2563EB] rounded-lg"
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Add
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedFiles([])}
+                    className="text-destructive h-7 px-2 rounded-lg text-xs"
+                  >
+                    Clear
+                  </Button>
+                </div>
               </div>
-              <div className="selected-file-grid">
+
+              <div className="selected-file-grid mt-0">
                 {selectedFiles.map((file, index) => (
                   <div
                     key={`${file.name}-${file.lastModified}-${index}`}
@@ -452,6 +427,7 @@ export const SenderForm: React.FC = () => {
                       </p>
                     </div>
                     <Button
+                      type="button"
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 shrink-0 rounded-lg"
@@ -464,55 +440,23 @@ export const SenderForm: React.FC = () => {
                   </div>
                 ))}
               </div>
-            </>
+            </div>
           )}
 
-          <div className="send-action-row">
-            <div>
-              {selectedFiles.length > 0 && (
-                <div className="flex items-center gap-3">
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {selectedFiles.length} items · {formatFileSize(totalSize)}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={open}
-                    className="h-7 px-2 text-xs font-semibold text-[#2563EB] rounded-lg"
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1" />
-                    Add more
-                  </Button>
-                </div>
-              )}
-            </div>
-            <Button
-              type="button"
-              onClick={handleSend}
-              disabled={selectedFiles.length === 0 || !name.trim() || checkingName}
-              className="send-action"
-            >
-              <Send className="h-4 w-4 mr-2" />
-              {checkingName
-                ? "Verifying…"
-                : selectedFiles.length
-                  ? `Send ${selectedFiles.length} to SRGEC`
-                  : "Send to SRGEC"}
-            </Button>
-          </div>
-
-          <div className="transfer-safety">
-            <span>
-              <LockKeyhole /> Encrypted in transit
-            </span>
-            <span>
-              <ShieldCheck /> File safety checks
-            </span>
-            <span>
-              <CheckCircle2 /> Deleted after delivery
-            </span>
-          </div>
+          {/* Direct Send CTA */}
+          <Button
+            type="button"
+            onClick={handleSend}
+            disabled={selectedFiles.length === 0 || !name.trim() || checkingName}
+            className="w-full h-12 rounded-xl text-sm font-bold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm disabled:opacity-45 transition-all"
+          >
+            <Send className="h-4 w-4 mr-2" />
+            {checkingName
+              ? "Verifying username…"
+              : selectedFiles.length > 0
+                ? `Send ${selectedFiles.length} ${selectedFiles.length === 1 ? "file" : "files"} to SRGEC (${formatFileSize(totalSize)})`
+                : "Select files to send to SRGEC"}
+          </Button>
         </div>
       )}
     </div>
