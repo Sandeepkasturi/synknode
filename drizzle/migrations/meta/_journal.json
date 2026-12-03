@@ -43,6 +43,13 @@
       "when": 1796227145014,
       "tag": "0005_secure_role_check",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796301660257,
+      "tag": "0006_secure_app_settings_feedback",
+      "breakpoints": true
     }
   ]
 }

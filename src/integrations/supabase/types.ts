@@ -14,6 +14,28 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          updated_by: string | null
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: NonNullable<Json>
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       authorized_receivers: {
         Row: {
           added_by: string | null
@@ -107,6 +129,55 @@ export type Database = {
           sender_name?: string
           source_file_id?: string | null
           storage_path?: string
+        }
+        Relationships: []
+      }
+      platform_feedback: {
+        Row: {
+          animation_feedback: string
+          created_at: string
+          device_context: string
+          device_id: string | null
+          extra: NonNullable<Json>
+          favorite_feature: string
+          id: string
+          is_read: boolean
+          overall_rating: number
+          sender_username: string
+          speed_reliability: string
+          suggestions: string | null
+          ui_feedback: string
+        }
+        ComputedFields: never
+        Insert: {
+          animation_feedback: string
+          created_at?: string
+          device_context?: string
+          device_id?: string | null
+          extra?: NonNullable<Json>
+          favorite_feature: string
+          id?: string
+          is_read?: boolean
+          overall_rating: number
+          sender_username?: string
+          speed_reliability: string
+          suggestions?: string | null
+          ui_feedback: string
+        }
+        Update: {
+          animation_feedback?: string
+          created_at?: string
+          device_context?: string
+          device_id?: string | null
+          extra?: NonNullable<Json>
+          favorite_feature?: string
+          id?: string
+          is_read?: boolean
+          overall_rating?: number
+          sender_username?: string
+          speed_reliability?: string
+          suggestions?: string | null
+          ui_feedback?: string
         }
         Relationships: []
       }

@@ -42,3 +42,8 @@
 - [x] Restrict role checks to signed-in users and their own account
 - [ ] Protect receiver login, transfer records, file storage, and visitor analytics with a server-mediated access flow — waiting for approval because this replaces current public access paths
 - [ ] Re-scan and update only the findings selected for this request
+
+## Admin controls and platform feedback (Dec 3)
+- [ ] Apply settings and feedback tables with public submission/read-only settings and admin-only management
+- [ ] Assign Executive Admin access to the requested signed-in account
+- [ ] Verify access rules and realtime publication
