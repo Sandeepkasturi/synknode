@@ -14,27 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      app_settings: {
-        Row: {
-          key: string
-          updated_at: string
-          updated_by: string | null
-          value: Json
-        }
-        Insert: {
-          key: string
-          updated_at?: string
-          updated_by?: string | null
-          value?: Json
-        }
-        Update: {
-          key?: string
-          updated_at?: string
-          updated_by?: string | null
-          value?: Json
-        }
-        Relationships: []
-      }
       authorized_receivers: {
         Row: {
           added_by: string | null
@@ -131,60 +110,13 @@ export type Database = {
         }
         Relationships: []
       }
-      platform_feedback: {
-        Row: {
-          animation_feedback: string
-          created_at: string
-          device_context: string
-          device_id: string | null
-          extra: Json
-          favorite_feature: string
-          id: string
-          is_read: boolean
-          overall_rating: number
-          sender_username: string
-          speed_reliability: string
-          suggestions: string | null
-          ui_feedback: string
-        }
-        Insert: {
-          animation_feedback: string
-          created_at?: string
-          device_context?: string
-          device_id?: string | null
-          extra?: Json
-          favorite_feature: string
-          id?: string
-          is_read?: boolean
-          overall_rating: number
-          sender_username?: string
-          speed_reliability: string
-          suggestions?: string | null
-          ui_feedback: string
-        }
-        Update: {
-          animation_feedback?: string
-          created_at?: string
-          device_context?: string
-          device_id?: string | null
-          extra?: Json
-          favorite_feature?: string
-          id?: string
-          is_read?: boolean
-          overall_rating?: number
-          sender_username?: string
-          speed_reliability?: string
-          suggestions?: string | null
-          ui_feedback?: string
-        }
-        Relationships: []
-      }
       profiles: {
         Row: {
           created_at: string
           display_name: string | null
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string | null
@@ -194,103 +126,6 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
-        }
-        Relationships: []
-      }
-      registered_devices: {
-        Row: {
-          avatar_id: string
-          created_at: string
-          device_id: string
-          device_label: string | null
-          id: string
-          ip_address: string | null
-          last_seen_at: string
-          updated_at: string
-          user_agent: string | null
-          username: string
-          username_lower: string
-        }
-        Insert: {
-          avatar_id?: string
-          created_at?: string
-          device_id: string
-          device_label?: string | null
-          id?: string
-          ip_address?: string | null
-          last_seen_at?: string
-          updated_at?: string
-          user_agent?: string | null
-          username: string
-        }
-        Update: {
-          avatar_id?: string
-          created_at?: string
-          device_id?: string
-          device_label?: string | null
-          id?: string
-          ip_address?: string | null
-          last_seen_at?: string
-          updated_at?: string
-          user_agent?: string | null
-          username?: string
-        }
-        Relationships: []
-      }
-      room_files: {
-        Row: {
-          file_name: string
-          file_order: number
-          file_size: number
-          file_type: string | null
-          id: string
-          room_id: string
-        }
-        Insert: {
-          file_name: string
-          file_order: number
-          file_size: number
-          file_type?: string | null
-          id?: string
-          room_id: string
-        }
-        Update: {
-          file_name?: string
-          file_order?: number
-          file_size?: number
-          file_type?: string | null
-          id?: string
-          room_id?: string
-        }
-        Relationships: []
-      }
-      rooms: {
-        Row: {
-          created_at: string
-          creator_device_id: string | null
-          expires_at: string
-          id: string
-          password_hash: string | null
-          room_code: string
-          sender_name: string | null
-        }
-        Insert: {
-          created_at?: string
-          creator_device_id?: string | null
-          expires_at?: string
-          id?: string
-          password_hash?: string | null
-          room_code: string
-          sender_name?: string | null
-        }
-        Update: {
-          created_at?: string
-          creator_device_id?: string | null
-          expires_at?: string
-          id?: string
-          password_hash?: string | null
-          room_code?: string
-          sender_name?: string | null
         }
         Relationships: []
       }
@@ -488,17 +323,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      check_username_availability: {
-        Args: {
-          p_device_id?: string
-          p_username: string
-        }
-        Returns: Json
-      }
-      cleanup_expired_rooms: {
-        Args: Record<PropertyKey, never>
-        Returns: number
-      }
       expire_stale_transfers: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -514,17 +338,6 @@ export type Database = {
       keep_backend_awake: {
         Args: Record<PropertyKey, never>
         Returns: undefined
-      }
-      register_device_identity: {
-        Args: {
-          p_avatar_id?: string
-          p_device_id: string
-          p_device_label?: string
-          p_ip_address?: string
-          p_user_agent?: string
-          p_username: string
-        }
-        Returns: Json
       }
     }
     Enums: {
