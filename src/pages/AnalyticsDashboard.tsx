@@ -26,13 +26,19 @@ import {
   fetchExecutiveMetrics,
 } from "@/lib/executiveAnalytics";
 import { exportExecutiveAnalyticsPdf } from "@/lib/exportAnalyticsPdf";
-import { ActivityTrendsSection } from "@/components/analytics/ActivityTrendsSection";
+import {
+  ActivityTrendsSection,
+} from "@/components/analytics/ActivityTrendsSection";
 import { DirectionMetricsSection } from "@/components/analytics/DirectionMetricsSection";
 import { EngagementRetentionSection } from "@/components/analytics/EngagementRetentionSection";
 import { DatabaseLogsSection } from "@/components/analytics/DatabaseLogsSection";
+import { FeedbackInboxSection } from "@/components/analytics/FeedbackInboxSection";
+import { useAppSettings } from "@/context/AppSettingsContext";
+import { Sparkles, Ban } from "lucide-react";
 
 const AnalyticsDashboard: React.FC = () => {
   const { user, isLoading: authLoading, hasAnalyticsAccess, login, signOut } = useAuth();
+  const { peekholeEnabled, updating: togglingPeekhole, setPeekholeEnabled } = useAppSettings();
   const [data, setData] = useState<ExecutiveAnalyticsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -106,6 +112,15 @@ const AnalyticsDashboard: React.FC = () => {
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleSetPeekhole = async (enabled: boolean) => {
+    await setPeekholeEnabled(enabled, user?.username || "Sandeep");
+    toast.success(
+      enabled
+        ? "Peekhole animations enabled across SynkNode."
+        : "Peekhole animations disabled across SynkNode.",
+    );
   };
 
   if (authLoading) return null;
@@ -262,6 +277,69 @@ const AnalyticsDashboard: React.FC = () => {
             </Button>
           </div>
         </div>
+
+        {/* Executive Feature Toggle: Desktop Peekhole Mascots */}
+        <section
+          aria-label="Executive Feature Controls"
+          className="surface-card p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-foreground">
+                Peekhole Mascot Animation &amp; Portals
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                  peekholeEnabled
+                    ? "bg-[#10B981]/15 text-[#10B981]"
+                    : "bg-zinc-500/15 text-muted-foreground"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    peekholeEnabled ? "bg-[#10B981] animate-pulse" : "bg-zinc-400"
+                  }`}
+                />
+                {peekholeEnabled ? "Enabled" : "Disabled"}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Controls whether desktop loop portals and animated characters (Piggie, Piko, Mimi, Nori, Zed) appear across SynkNode.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              disabled={togglingPeekhole || peekholeEnabled}
+              onClick={() => void handleSetPeekhole(true)}
+              className={`rounded-lg h-9 px-4 font-semibold ${
+                peekholeEnabled
+                  ? "bg-[#10B981] text-white opacity-90"
+                  : "bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+              Enable peekhole
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant={peekholeEnabled ? "outline" : "secondary"}
+              disabled={togglingPeekhole || !peekholeEnabled}
+              onClick={() => void handleSetPeekhole(false)}
+              className="rounded-lg h-9 px-4 font-semibold"
+            >
+              <Ban className="h-3.5 w-3.5 mr-1.5" />
+              Disable peekhole
+            </Button>
+          </div>
+        </section>
+
+        {/* Executive Feedback Inbox */}
+        <FeedbackInboxSection />
 
         {/* Loading Progress Banner */}
         {loading && !data && (

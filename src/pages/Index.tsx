@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { AnalyticsBar } from "@/components/AnalyticsBar";
 import { SenderQueue } from "@/components/sender/SenderQueue";
 import { ProfileDashboardSection } from "@/components/device/ProfileDashboardSection";
+import { ProfileFeedbackSection } from "@/components/feedback/ProfileFeedbackSection";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
@@ -179,6 +180,10 @@ const Index: React.FC = () => {
                     </div>
                   </div>
                 </div>
+              </div>
+
+              <div className="mt-5">
+                <ProfileFeedbackSection />
               </div>
             </>
           )}

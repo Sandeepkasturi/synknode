@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useAppSettings } from "@/context/AppSettingsContext";
 import waveHiGif from "@/assets/mascots/mascot-wave-hi.gif";
 import teaseWinkGif from "@/assets/mascots/mascot-tease-wink.gif";
 import peekabooGif from "@/assets/mascots/mascot-peekaboo.gif";
@@ -30,24 +31,24 @@ function pickRandomIndex(length: number, excludeIndex?: number): number {
 }
 
 /**
- * Desktop-only (`lg:block`, >= 1024px) portal loop circles with background-less
- * animated 3D GIF characters randomly popping in and out of the peekhole well.
+ * Desktop-only (`lg:block`, >= 1024px) portal loop circles controlled globally
+ * by the Executive Admin Dashboard (`peekholeEnabled`).
  *
- * Layer 2's emergence chute is constrained horizontally (`inset-x-[13px]`) to match
- * the inner hole opening diameter so characters rise strictly inside the portal
- * without overhanging the left or right ring borders.
+ * When disabled by Executive Admin, returns `null` with no background timers or DOM.
  */
 export const PortalPeekMascots: React.FC<PortalPeekMascotsProps> = ({ onOpenWelcome }) => {
+  const { peekholeEnabled } = useAppSettings();
   const [activeHole, setActiveHole] = useState<1 | 2>(() => (Math.random() < 0.5 ? 1 : 2));
   const [gifIndex, setGifIndex] = useState<number>(() => pickRandomIndex(MASCOT_GIFS.length));
   const [bonkedHole, setBonkedHole] = useState<1 | 2 | null>(null);
 
   useEffect(() => {
+    if (!peekholeEnabled) return;
     MASCOT_GIFS.forEach((m) => {
       const preload = new Image();
       preload.src = m.src;
     });
-  }, []);
+  }, [peekholeEnabled]);
 
   const advanceRandomMascot = useCallback((currentHole: 1 | 2) => {
     setActiveHole(currentHole === 1 ? 2 : 1);
@@ -56,6 +57,7 @@ export const PortalPeekMascots: React.FC<PortalPeekMascotsProps> = ({ onOpenWelc
   }, []);
 
   useEffect(() => {
+    if (!peekholeEnabled) return;
     const cycle = window.setInterval(() => {
       setActiveHole((prevHole) => (prevHole === 1 ? 2 : 1));
       setGifIndex((prev) => pickRandomIndex(MASCOT_GIFS.length, prev));
@@ -63,7 +65,9 @@ export const PortalPeekMascots: React.FC<PortalPeekMascotsProps> = ({ onOpenWelc
     }, 4600);
 
     return () => window.clearInterval(cycle);
-  }, []);
+  }, [peekholeEnabled]);
+
+  if (!peekholeEnabled) return null;
 
   const handleBonk = (hole: 1 | 2) => {
     setBonkedHole(hole);
@@ -130,7 +134,7 @@ const PortalSlot: React.FC<PortalSlotProps> = ({
         <div className={`portal-ring ${ringClass} absolute inset-0 rounded-full`} />
       </div>
 
-      {/* Layer 2: Chute locked to the inner hole width (inset-x-[13px]) so zero edges spill sideways */}
+      {/* Layer 2: Chute locked to inner hole width so characters stay neatly contained */}
       <div
         className="absolute inset-x-[13px] top-0 bottom-[13px] flex items-end justify-center overflow-hidden"
         style={{
