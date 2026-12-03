@@ -1,7 +1,7 @@
-import { supabase } from "@/integrations/supabase/client";
+import { createStore, del, get, set } from "idb-keyval";
 import { getFileSecurityIssue } from "@/utils/fileTransfer.utils";
-
 import { USER_SPACE_QUOTA_BYTES } from "@/lib/quota";
+
 export { USER_SPACE_QUOTA_BYTES };
 
 export interface UserFile {
@@ -14,78 +14,122 @@ export interface UserFile {
   created_at: string;
 }
 
-export const remainingQuota = (usedBytes: number) => Math.max(0, USER_SPACE_QUOTA_BYTES - usedBytes);
-
-const safeKey = (name: string) => {
-  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase().replace(/[^a-z0-9]/g, "") : "";
-  const id = crypto.randomUUID();
-  return ext ? `${id}.${ext}` : id;
-};
-
-const FILE_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
-
-export async function listUserFiles(): Promise<UserFile[]> {
-  const { data, error } = await supabase.from("user_files").select("*").order("created_at", { ascending: false });
-  if (error) throw error;
-  const files = (data ?? []) as UserFile[];
-  const expired = files.filter(file => Date.now() - new Date(file.created_at).getTime() >= FILE_RETENTION_MS);
-  if (expired.length) {
-    await Promise.allSettled(expired.map(deleteUserFile));
-  }
-  return files.filter(file => !expired.some(expiredFile => expiredFile.id === file.id));
+interface StoredLocalFileRecord {
+  meta: UserFile;
+  blob: Blob;
 }
 
-export async function saveToUserSpace(ownerId: string, file: File) {
+const LOCAL_SPACE_INDEX_KEY = "synknode_local_my_space_index_v1";
+const localSpaceStore = createStore("synknode-my-space-db", "files");
+
+export const remainingQuota = (usedBytes: number) =>
+  Math.max(0, USER_SPACE_QUOTA_BYTES - usedBytes);
+
+function readIndex(): UserFile[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_SPACE_INDEX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as UserFile[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeIndex(files: UserFile[]): void {
+  localStorage.setItem(LOCAL_SPACE_INDEX_KEY, JSON.stringify(files));
+}
+
+/**
+ * Lists files stored locally inside the user's own browser (IndexedDB).
+ * Nothing in My Space is persisted on SynkNode servers.
+ */
+export async function listUserFiles(): Promise<UserFile[]> {
+  const index = readIndex();
+  const valid: UserFile[] = [];
+  for (const meta of index) {
+    try {
+      const record = await get<StoredLocalFileRecord>(meta.id, localSpaceStore);
+      if (record?.blob) {
+        valid.push(record.meta);
+      }
+    } catch {
+      // Skip unreadable entry
+    }
+  }
+  valid.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  if (valid.length !== index.length) {
+    writeIndex(valid);
+  }
+  return valid;
+}
+
+/** Saves a file strictly inside local browser IndexedDB storage. */
+export async function saveToUserSpace(ownerId: string, file: File): Promise<UserFile> {
   const issue = getFileSecurityIssue(file);
   if (issue) throw new Error(`${issue}: ${file.name}`);
-  const path = `${ownerId}/${safeKey(file.name)}`;
-  const { error: upErr } = await supabase.storage.from("user-space").upload(path, file, { upsert: false });
-  if (upErr) throw new Error(`Upload failed for ${file.name}: ${upErr.message}`);
-  const { error } = await supabase.from("user_files").insert({
-    owner_id: ownerId, storage_path: path, file_name: file.name,
-    file_type: file.type || "application/octet-stream", file_size: file.size,
-  });
-  if (error) {
-    await supabase.storage.from("user-space").remove([path]);
-    throw new Error(error.message.includes("limit") ? "Your 2 GB space is full." : error.message);
+
+  const current = await listUserFiles();
+  const used = current.reduce((sum, f) => sum + f.file_size, 0);
+  if (used + file.size > USER_SPACE_QUOTA_BYTES) {
+    throw new Error("Your 2 GB local My Space is full. Remove unused files first.");
   }
-}
 
-export async function deleteUserFile(f: UserFile) {
-  await supabase.storage.from("user-space").remove([f.storage_path]);
-  const { error } = await supabase.from("user_files").delete().eq("id", f.id);
-  if (error) throw error;
-}
-
-export async function getUserFileBlob(f: UserFile) {
-  const { data, error } = await supabase.storage.from("user-space").download(f.storage_path);
-  if (error || !data) throw new Error(`Could not open ${f.file_name}`);
-  return new File([data], f.file_name, { type: f.file_type || data.type });
-}
-
-/** Sends a file from the user's space into the SRGEC queue. The user's own copy stays. */
-export async function sendUserFileToReceiver(f: UserFile, senderName: string) {
-  const file = await getUserFileBlob(f);
   const id = crypto.randomUUID();
-  const path = `${id}/${safeKey(f.file_name)}`;
-  const { error: upErr } = await supabase.storage.from("pending-files").upload(path, file, { upsert: false });
-  if (upErr) throw new Error(`Failed to send ${f.file_name}: ${upErr.message}`);
-  const { error } = await supabase.from("pending_transfers").insert({
-    sender_name: senderName.trim(), file_name: f.file_name, file_type: f.file_type || "application/octet-stream",
-    file_size: f.file_size, storage_path: path, owner_id: f.owner_id, source_file_id: f.id,
-  });
-  if (error) {
-    await supabase.storage.from("pending-files").remove([path]);
-    throw new Error(error.message);
+  const meta: UserFile = {
+    id,
+    owner_id: ownerId || "local-device",
+    storage_path: `local://${id}/${file.name}`,
+    file_name: file.name,
+    file_type: file.type || "application/octet-stream",
+    file_size: file.size,
+    created_at: new Date().toISOString(),
+  };
+
+  await set(id, { meta, blob: file } satisfies StoredLocalFileRecord, localSpaceStore);
+  writeIndex([meta, ...current]);
+  return meta;
+}
+
+export async function deleteUserFile(f: UserFile): Promise<void> {
+  await del(f.id, localSpaceStore);
+  const current = readIndex().filter((item) => item.id !== f.id);
+  writeIndex(current);
+}
+
+export async function getUserFileBlob(f: UserFile): Promise<File> {
+  const record = await get<StoredLocalFileRecord>(f.id, localSpaceStore);
+  if (!record?.blob) {
+    throw new Error(`"${f.file_name}" is no longer available in this browser's local storage.`);
   }
-  await import("@/lib/analytics").then(m => m.trackTransferUploaded({
-    sender_name: senderName.trim(), file_name: f.file_name, file_size: f.file_size, file_type: f.file_type || "application/octet-stream",
-  }));
+  return new File([record.blob], f.file_name, {
+    type: f.file_type || record.blob.type || "application/octet-stream",
+  });
+}
+
+export async function getBrowserStorageEstimate(): Promise<{ usage: number; quota: number } | null> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      return {
+        usage: Number(est.usage || 0),
+        quota: Number(est.quota || USER_SPACE_QUOTA_BYTES),
+      };
+    }
+  } catch {
+    // Ignore unsupported storage estimator
+  }
+  return null;
 }
 
 export const formatBytes = (b: number) => {
   if (b < 1024) return `${b} B`;
-  const u = ["KB", "MB", "GB"]; let v = b / 1024, i = 0;
-  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  const u = ["KB", "MB", "GB"];
+  let v = b / 1024;
+  let i = 0;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
   return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i]}`;
 };

@@ -132,19 +132,19 @@ export const AnalyticsBar: React.FC = () => {
               <AreaChart data={trend} margin={{ top: 6, right: 6, left: -22, bottom: 0 }}>
                 <defs>
                   <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="hsl(24, 92%, 56%)" stopOpacity={0.45} />
-                    <stop offset="100%" stopColor="hsl(24, 92%, 56%)" stopOpacity={0.02} />
+                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="#2563EB" stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
                 <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} allowDecimals={false} />
                 <Tooltip
-                  contentStyle={{ borderRadius: 12, border: "1px solid hsl(var(--glass-border))", background: "hsl(var(--card))", fontSize: 12 }}
-                  labelStyle={{ color: "hsl(var(--foreground))", fontWeight: 600 }}
+                  contentStyle={{ borderRadius: 10, border: "1px solid var(--border-hairline)", background: "var(--bg-surface)", fontSize: 12 }}
+                  labelStyle={{ color: "var(--text-primary)", fontWeight: 600 }}
                   formatter={(value: number) => [`${value} transfer${value === 1 ? "" : "s"}`, null]}
                 />
-                <Area type="monotone" dataKey="transfers" stroke="hsl(24, 92%, 52%)" strokeWidth={2.5} fill="url(#trendFill)" dot={{ r: 3, fill: "hsl(24, 92%, 52%)" }} activeDot={{ r: 5 }} />
+                <Area type="monotone" dataKey="transfers" stroke="#2563EB" strokeWidth={2.2} fill="url(#trendFill)" dot={{ r: 3, fill: "#2563EB" }} activeDot={{ r: 5 }} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

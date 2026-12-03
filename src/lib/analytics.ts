@@ -55,11 +55,16 @@ export const trackTransferDownloaded = async (params: {
   }
 };
 
-/** Client-side fallback cleanup for stale pending transfers (>3 days). */
+/** Client-side fallback cleanup for stale pending transfers (>3 days) and expired P2P rooms. */
 export const runExpirationSweep = async () => {
   try {
     await supabase.rpc("expire_stale_transfers");
   } catch (e) {
     console.warn("expire_stale_transfers failed:", e);
+  }
+  try {
+    await supabase.rpc("cleanup_expired_rooms");
+  } catch {
+    // cleanup_expired_rooms is optional until P2P rooms migration is deployed
   }
 };

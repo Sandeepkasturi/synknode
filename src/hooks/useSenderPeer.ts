@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { quotaSupabase } from "@/integrations/supabase/quotaClient";
 import { getFileSecurityIssue } from "@/utils/fileTransfer.utils";
 import { sendTransferEvent, sendFailedTransferEvent } from "@/lib/servicenow";
 import { withRetry, ensureBackendAwake } from "@/lib/keepalive";
 import { LIMITS, validateTransferBatch } from "@/lib/transferLimits";
+import { verifySenderDailyQuota } from "@/lib/quota";
 import { HighSpeedUploadQueue, uploadWithProgress, type BatchProgress, type FileUploadProgress } from "@/lib/uploadEngine";
 
 interface TransferProgress {
@@ -53,17 +53,15 @@ export const useSenderPeer = () => {
       const awake = await ensureBackendAwake();
       if (!awake) throw new Error("Backend is waking up. Please retry in a few seconds.");
 
-      const { data: quota, error: quotaError } = await quotaSupabase.rpc("check_sender_daily_quota", {
-        p_sender_name: name.trim(),
-        p_new_bytes: validation.totalBytes,
-        p_daily_limit_gb: LIMITS.DEFAULT_DAILY_LIMIT_GB,
-      });
-      if (quotaError) throw new Error("Could not verify your rolling 24-hour transfer quota. Please retry after the quota service is available.");
-      if (!quota || typeof quota !== "object" || Array.isArray(quota) || !("allowed" in quota) || quota.allowed !== true) {
-        const available = quota && typeof quota === "object" && !Array.isArray(quota) && "available_bytes" in quota
-          ? Number(quota.available_bytes)
-          : 0;
-        throw new Error(`This transfer exceeds your rolling 24-hour allowance. Available: ${(available / (1024 ** 3)).toFixed(2)} GB.`);
+      const quota = await verifySenderDailyQuota(
+        name.trim(),
+        validation.totalBytes,
+        LIMITS.DEFAULT_DAILY_LIMIT_GB,
+      );
+      if (!quota.allowed) {
+        throw new Error(
+          `This transfer exceeds your rolling 24-hour allowance. Available: ${(quota.availableBytes / (1024 ** 3)).toFixed(2)} GB.`,
+        );
       }
 
       const queue = new HighSpeedUploadQueue((items, batch) => {

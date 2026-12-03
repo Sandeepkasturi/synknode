@@ -16,9 +16,12 @@ type QuotaDatabase = Omit<Database, "public"> & {
   };
 };
 
+const QUOTA_URL = import.meta.env.NEXT_PUBLIC_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
+const QUOTA_KEY = import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
 export const quotaSupabase = createClient<QuotaDatabase>(
-  import.meta.env.NEXT_PUBLIC_SUPABASE_URL,
-  import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  QUOTA_URL,
+  QUOTA_KEY,
   {
     auth: {
       persistSession: false,

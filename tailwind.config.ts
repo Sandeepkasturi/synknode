@@ -20,9 +20,10 @@ export default {
     },
     extend: {
       fontFamily: {
-        display: ["Syne", "sans-serif"],
-        body: ["Plus Jakarta Sans", "sans-serif"],
-        sans: ["Plus Jakarta Sans", "sans-serif"],
+        display: ["Inter", "Geist", "system-ui", "sans-serif"],
+        body: ["Inter", "Geist", "system-ui", "sans-serif"],
+        sans: ["Inter", "Geist", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "Geist Mono", "ui-monospace", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",

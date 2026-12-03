@@ -1,57 +1,175 @@
-import React from 'react';
-import { Moon, Sun, Send, ListChecks, ChartNoAxesColumn, Settings, ShieldCheck, Bell } from 'lucide-react';
-import { useTheme } from '@/context/ThemeContext';
-import { useAuth } from '@/context/AuthContext';
-import { Button } from '@/components/ui/button';
-import { Link, useLocation } from 'react-router-dom';
-import { BrandMark } from '@/components/BrandMark';
-import { toast } from 'sonner';
+import React from "react";
+import {
+  ChartNoAxesColumn,
+  ListChecks,
+  Moon,
+  QrCode,
+  ScanLine,
+  Send,
+  Sparkles,
+  Sun,
+  UserCircle2,
+} from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useTheme } from "@/context/ThemeContext";
+import { useAuth } from "@/context/AuthContext";
+import { useDeviceIdentity } from "@/context/DeviceContext";
+import { useScanner } from "@/context/ScannerContext";
+import { Avatar3D } from "@/components/Avatar3D";
+import { BrandMark } from "@/components/BrandMark";
 
 export const Header: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { hasAnalyticsAccess } = useAuth();
+  const { identity, setOnboardingOpen } = useDeviceIdentity();
+  const { openScanner } = useScanner();
   const { pathname, search } = useLocation();
-  const view = new URLSearchParams(search).get('view') || 'transfer';
+  const view = new URLSearchParams(search).get("view") || "transfer";
+
   const nav = [
-    { to: '/', label: 'Transfer', mobile: 'Transfer', icon: Send, key: 'transfer' },
-    { to: '/?view=activity', label: 'Activity', mobile: 'Activity', icon: ListChecks, key: 'activity' },
+    { to: "/", label: "Transfer", icon: Send, key: "transfer" },
+    { to: "/?view=activity", label: "Activity", icon: ListChecks, key: "activity" },
     {
-      to: hasAnalyticsAccess ? '/dashboard' : '/?view=analytics',
-      label: 'Analytics',
-      mobile: 'Analytics',
+      to: hasAnalyticsAccess ? "/dashboard" : "/?view=analytics",
+      label: "Analytics",
       icon: ChartNoAxesColumn,
-      key: 'analytics',
+      key: "analytics",
     },
-    { to: '/?view=settings', label: 'Settings', mobile: 'Settings', icon: Settings, key: 'settings' },
+    { to: "/?view=settings", label: "Profile", icon: UserCircle2, key: "settings" },
   ];
-  const links = (mobile = false) => nav.map(item => {
-    const Icon = item.icon;
-    const active =
-      (item.key === 'analytics' && pathname === '/dashboard') ||
-      (pathname === '/' && view === item.key);
-    return (
-      <Button key={item.key} asChild variant="ghost" className={`${mobile ? 'bottom-nav-link' : 'rail-link'} ${active ? 'is-active' : ''}`}>
-        <Link to={item.to} aria-current={active ? 'page' : undefined}>
-          <Icon className="h-4 w-4" />
-          <span>{item.label}</span>
-        </Link>
-      </Button>
-    );
-  });
-  return <>
-    <header className="app-header">
-      <Link to="/" className="flex items-center gap-2" aria-label="SynkNode home"><BrandMark /><div><p className="text-base font-bold leading-tight">SynkNode</p><p className="brand-caption">Secure transfer</p></div></Link>
-      <nav className="desktop-navigation" aria-label="Primary navigation">{links()}</nav>
-      <div className="rail-protection"><ShieldCheck className="h-5 w-5 text-success" /><div><p className="text-xs font-semibold">Protected transfers</p><p className="mt-1 text-[10px] text-muted-foreground">File safety checks</p></div></div>
-      <Button variant="ghost" onClick={toggleTheme} className="rail-theme" aria-label="Toggle theme">{theme === 'dark' ? <Moon /> : <Sun />}<span>{theme === 'dark' ? 'Dark theme' : 'Light theme'}</span><span className={`theme-indicator ${theme === 'dark' ? 'is-on' : ''}`} /></Button>
-      <div className="mobile-topbar-actions">
-        <button type="button" className="topbar-icon-button" aria-label="Notifications" onClick={() => toast.info("You're all caught up")}>
-          <Bell />
-          <span className="topbar-notification-dot" />
-        </button>
-        <Link to={hasAnalyticsAccess ? '/dashboard' : '/?view=settings'} className="topbar-avatar" aria-label={hasAnalyticsAccess ? 'Open executive dashboard' : 'Open settings'}>S</Link>
-      </div>
-    </header>
-    <nav className="bottom-navigation" aria-label="Mobile primary navigation">{links(true)}</nav>
-  </>;
+
+  const links = (mobile = false) =>
+    nav.map((item) => {
+      const Icon = item.icon;
+      const active =
+        (item.key === "analytics" && pathname === "/dashboard") ||
+        (pathname === "/" && view === item.key);
+      return (
+        <Button
+          key={item.key}
+          asChild
+          variant="ghost"
+          className={`${mobile ? "bottom-nav-link" : "rail-link"} ${active ? "is-active" : ""}`}
+        >
+          <Link to={item.to} aria-current={active ? "page" : undefined}>
+            <Icon className="h-4 w-4" />
+            <span>{item.label}</span>
+          </Link>
+        </Button>
+      );
+    });
+
+  return (
+    <>
+      <header className="app-header">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Link to="/" className="flex items-center gap-2.5 min-w-0" aria-label="SynkNode home">
+            <BrandMark />
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-bold leading-tight tracking-tight truncate text-foreground">
+                SynkNode
+              </p>
+              <p className="brand-caption truncate">
+                {identity ? `@${identity.username}` : "register-device"}
+              </p>
+            </div>
+          </Link>
+        </div>
+
+        <nav className="desktop-navigation" aria-label="Primary navigation">
+          {links()}
+        </nav>
+
+        <div className="desktop-header-actions hidden md:flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("synknode:open-welcome"))}
+            className="header-action-square"
+            aria-label="What's New in SynkNode"
+            title="What's New & Capabilities"
+          >
+            <Sparkles className="h-4 w-4 text-[#2563EB]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={openScanner}
+            className="header-action-square"
+            aria-label="Scan to Document"
+            title="Scan to Document"
+          >
+            <ScanLine className="h-4 w-4 text-[#2563EB]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="header-action-square"
+            aria-label="Toggle theme"
+            title={theme === "dark" ? "Switch to Crisp Alabaster (Light)" : "Switch to Matte Obsidian (Dark)"}
+          >
+            {theme === "dark" ? (
+              <Moon className="h-4 w-4 text-foreground" />
+            ) : (
+              <Sun className="h-4 w-4 text-foreground" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOnboardingOpen(true)}
+            className="flex items-center gap-2 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-1 pr-2.5 py-1 hover:bg-[var(--bg-subtle)] transition-colors"
+            title="Device username & availability"
+          >
+            <Avatar3D
+              avatarId={identity?.avatarId}
+              name={identity?.username || "Device"}
+              size="xs"
+              online={Boolean(identity)}
+            />
+            <span className="font-mono text-xs font-medium max-w-[96px] truncate">
+              {identity ? `@${identity.username}` : "Register"}
+            </span>
+          </button>
+        </div>
+
+        <div className="mobile-topbar-actions">
+          <button
+            type="button"
+            className="header-action-square"
+            aria-label="Scan to Document"
+            onClick={openScanner}
+          >
+            <QrCode className="h-4 w-4 text-[#2563EB]" />
+          </button>
+          <button
+            type="button"
+            className="header-action-square"
+            aria-label="Toggle theme"
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnboardingOpen(true)}
+            aria-label="Device profile & username"
+            className="rounded-full"
+          >
+            <Avatar3D
+              avatarId={identity?.avatarId}
+              name={identity?.username || "Device"}
+              size="xs"
+              online={Boolean(identity)}
+            />
+          </button>
+        </div>
+      </header>
+
+      <nav className="bottom-navigation" aria-label="Mobile primary navigation">
+        {links(true)}
+      </nav>
+    </>
+  );
 };
