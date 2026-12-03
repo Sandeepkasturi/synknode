@@ -92,6 +92,8 @@
 
   html {
     background: var(--bg-canvas);
+    min-height: 100%;
+    height: 100%;
   }
 
   body {
@@ -100,7 +102,8 @@
     font-family: 'Inter', 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
     -webkit-font-smoothing: antialiased;
-    min-height: 100svh;
+    min-height: 100dvh;
+    margin: 0;
   }
 
   code, pre, .font-mono {
@@ -201,9 +204,21 @@
 /* ============ Responsive App Shell ============ */
 .app-shell {
   position: relative;
-  min-height: 100svh;
+  min-height: 100dvh;
   background: var(--bg-canvas);
   overflow-x: clip;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .app-shell {
+    min-height: 100dvh;
+  }
+  .app-header {
+    top: max(8px, env(safe-area-inset-top));
+  }
 }
 
 .app-header {

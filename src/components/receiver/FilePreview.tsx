@@ -130,8 +130,8 @@ export const FilePreview: React.FC<FilePreviewProps> = ({ file, senderName, open
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Header */}
-        <DialogHeader className="px-4 py-3 border-b border-border/50 flex-shrink-0">
-          <div className="flex items-center justify-between">
+        <DialogHeader className="px-4 py-3 pr-14 border-b border-border/50 flex-shrink-0">
+          <div className="flex items-center justify-between gap-2">
             <DialogTitle className="text-sm font-medium text-foreground flex items-center gap-2 truncate pr-4">
               <FileIcon className="h-4 w-4 text-primary flex-shrink-0" />
               <span className="truncate">{file.name}</span>

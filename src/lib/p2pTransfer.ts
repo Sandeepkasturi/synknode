@@ -22,8 +22,59 @@ export interface P2PFileManifest {
 
 export type P2PConnectionKind = "direct" | "relay" | "unknown";
 
+export interface P2PPeerProfile {
+  username: string;
+  avatarId?: string;
+  deviceLabel?: string;
+  role: "sender" | "receiver";
+}
+
+export interface ParsedRoomQrPayload {
+  roomCode?: string;
+  hashKey?: string;
+  pairCode?: string;
+}
+
+/** Parses scanned QR strings (full SynkNode share links, direct pair URLs, or bare SN-XXXXXX room codes). */
+export function parseRoomQrPayload(rawText: string): ParsedRoomQrPayload | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  try {
+    const url = new URL(trimmed);
+    const roomParam = url.searchParams.get("room");
+    const codeParam = url.searchParams.get("code");
+    const hashParams = new URLSearchParams(url.hash.replace(/^#/, ""));
+    const hashKey = hashParams.get("key") || undefined;
+
+    if (roomParam) {
+      return {
+        roomCode: roomParam.trim().replace(/^#/, "").toUpperCase(),
+        hashKey,
+      };
+    }
+    if (codeParam) {
+      return {
+        pairCode: codeParam.trim().toUpperCase(),
+      };
+    }
+  } catch {
+    // Not an absolute URL; check bare room/pair formats
+  }
+
+  const normalized = trimmed.replace(/^#/, "").toUpperCase();
+  if (/^SN-[A-Z0-9]{4,12}$/.test(normalized)) {
+    return { roomCode: normalized };
+  }
+  if (/^[A-Z0-9]{6,8}$/.test(normalized)) {
+    return { roomCode: normalized };
+  }
+  return null;
+}
+
 export type P2PControlMsg =
-  | { type: "MANIFEST"; files: P2PFileManifest[]; senderName: string }
+  | { type: "PEER_HELLO"; peerProfile: P2PPeerProfile }
+  | { type: "MANIFEST"; files: P2PFileManifest[]; senderName: string; peerProfile?: P2PPeerProfile }
   | { type: "FILE_START"; index: number; name: string; size: number; mime: string }
   | { type: "FILE_END"; index: number; totalBytes: number }
   | { type: "FILE_ACK"; index: number }
@@ -33,6 +84,7 @@ export type P2PControlMsg =
 export interface P2PTransferStats {
   state: "idle" | "waiting" | "connecting" | "connected" | "transferring" | "completed" | "error";
   connectionKind: P2PConnectionKind;
+  connectedPeer?: P2PPeerProfile;
   currentFileIndex: number;
   currentFileName: string;
   totalFiles: number;
@@ -214,10 +266,15 @@ export interface P2PSessionHandle {
 export function startP2PSenderRoom(params: {
   roomCode: string;
   senderName: string;
+  senderProfile?: P2PPeerProfile;
   files: File[];
   onStats: (stats: P2PTransferStats) => void;
 }): P2PSessionHandle {
-  const { roomCode, senderName, files, onStats } = params;
+  const { roomCode, senderName, senderProfile, files, onStats } = params;
+  const effectiveSenderProfile: P2PPeerProfile = senderProfile || {
+    username: senderName,
+    role: "sender",
+  };
   const totalBytes = files.reduce((s, f) => s + f.size, 0);
   const manifest: P2PFileManifest[] = files.map((f, idx) => ({
     index: idx,
@@ -229,12 +286,14 @@ export function startP2PSenderRoom(params: {
 
   let pc: RTCPeerConnection | null = null;
   let aborted = false;
+  let connectedReceiver: P2PPeerProfile | undefined;
   const ackWaiters = new Map<number, () => void>();
 
   const emit = (patch: Partial<P2PTransferStats>) => {
     onStats({
       state: "waiting",
       connectionKind: "unknown",
+      connectedPeer: connectedReceiver,
       currentFileIndex: 0,
       currentFileName: files[0]?.name || "",
       totalFiles: files.length,
@@ -260,7 +319,14 @@ export function startP2PSenderRoom(params: {
       return;
     }
 
-    ctrl.send(JSON.stringify({ type: "MANIFEST", files: manifest, senderName } satisfies P2PControlMsg));
+    ctrl.send(
+      JSON.stringify({
+        type: "MANIFEST",
+        files: manifest,
+        senderName,
+        peerProfile: effectiveSenderProfile,
+      } satisfies P2PControlMsg),
+    );
 
     let sentBytes = 0;
     let emaSpeed = 0;
@@ -337,12 +403,20 @@ export function startP2PSenderRoom(params: {
   channel
     .on("broadcast", { event: "signal" }, async ({ payload }) => {
       if (aborted) return;
-      const msg = payload as { kind: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+      const msg = payload as {
+        kind: string;
+        sdp?: RTCSessionDescriptionInit;
+        candidate?: RTCIceCandidateInit;
+        peerProfile?: P2PPeerProfile;
+      };
       try {
         if (msg.kind === "peer-join") {
+          if (msg.peerProfile) {
+            connectedReceiver = msg.peerProfile;
+          }
           pc?.close();
           pc = new RTCPeerConnection(ICE_CONFIG);
-          emit({ state: "connecting" });
+          emit({ state: "connecting", connectedPeer: connectedReceiver });
 
           const ctrl = pc.createDataChannel("ctrl", { ordered: true });
           const dataChannels: RTCDataChannel[] = [];
@@ -359,7 +433,7 @@ export function startP2PSenderRoom(params: {
             if (started || ctrl.readyState !== "open" || openChannels < dataChannels.length) return;
             started = true;
             const kind = await detectConnectionKind(pc!);
-            emit({ state: "connected", connectionKind: kind });
+            emit({ state: "connected", connectionKind: kind, connectedPeer: connectedReceiver });
             void startStreaming(ctrl, dataChannels, kind);
           };
 
@@ -367,7 +441,10 @@ export function startP2PSenderRoom(params: {
           ctrl.onmessage = (ev) => {
             try {
               const parsed = JSON.parse(String(ev.data)) as P2PControlMsg;
-              if (parsed.type === "FILE_ACK") {
+              if (parsed.type === "PEER_HELLO") {
+                connectedReceiver = parsed.peerProfile;
+                emit({ connectedPeer: connectedReceiver });
+              } else if (parsed.type === "FILE_ACK") {
                 const waiter = ackWaiters.get(parsed.index);
                 if (waiter) {
                   ackWaiters.delete(parsed.index);
@@ -401,9 +478,13 @@ export function startP2PSenderRoom(params: {
           await channel.send({
             type: "broadcast",
             event: "signal",
-            payload: { kind: "offer", sdp: offer },
+            payload: { kind: "offer", sdp: offer, peerProfile: effectiveSenderProfile },
           });
         } else if (msg.kind === "answer" && msg.sdp && pc) {
+          if (msg.peerProfile) {
+            connectedReceiver = msg.peerProfile;
+            emit({ connectedPeer: connectedReceiver });
+          }
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
         } else if (msg.kind === "ice" && msg.candidate && pc) {
           await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
@@ -433,16 +514,22 @@ export function startP2PSenderRoom(params: {
  */
 export function joinP2PRoomReceiver(params: {
   roomCode: string;
+  receiverProfile?: P2PPeerProfile;
   directoryHandle?: FileSystemDirectoryHandleLike | null;
   onManifest: (manifest: P2PFileManifest[], senderName: string) => void;
   onStats: (stats: P2PTransferStats) => void;
   onFallbackFileReady?: (file: File) => void;
 }): P2PSessionHandle {
-  const { roomCode, directoryHandle, onManifest, onStats, onFallbackFileReady } = params;
+  const { roomCode, receiverProfile, directoryHandle, onManifest, onStats, onFallbackFileReady } = params;
+  const effectiveReceiverProfile: P2PPeerProfile = receiverProfile || {
+    username: "Receiver",
+    role: "receiver",
+  };
   let aborted = false;
   const pc = new RTCPeerConnection(ICE_CONFIG);
   let ctrlChannel: RTCDataChannel | null = null;
   let connKind: P2PConnectionKind = "unknown";
+  let connectedSender: P2PPeerProfile | undefined;
 
   let manifestFiles: P2PFileManifest[] = [];
   let totalBytes = 0;
@@ -470,6 +557,7 @@ export function joinP2PRoomReceiver(params: {
     onStats({
       state: "connecting",
       connectionKind: connKind,
+      connectedPeer: connectedSender,
       currentFileIndex: 0,
       currentFileName: "",
       totalFiles: manifestFiles.length,
@@ -515,12 +603,20 @@ export function joinP2PRoomReceiver(params: {
   };
 
   const handleControl = async (msg: P2PControlMsg) => {
-    if (msg.type === "MANIFEST") {
+    if (msg.type === "PEER_HELLO") {
+      connectedSender = msg.peerProfile;
+      emit({ connectedPeer: connectedSender });
+    } else if (msg.type === "MANIFEST") {
       manifestFiles = msg.files;
       totalBytes = msg.files.reduce((s, f) => s + f.size, 0);
+      if (msg.peerProfile) {
+        connectedSender = msg.peerProfile;
+      } else if (!connectedSender && msg.senderName) {
+        connectedSender = { username: msg.senderName, role: "sender" };
+      }
       onManifest(msg.files, msg.senderName);
       connKind = await detectConnectionKind(pc);
-      emit({ state: "connected" });
+      emit({ state: "connected", connectedPeer: connectedSender });
     } else if (msg.type === "FILE_START") {
       let diskWritable: ActiveWriter["diskWritable"];
       if (directoryHandle) {
@@ -550,7 +646,7 @@ export function joinP2PRoomReceiver(params: {
         } else {
           writer.memoryParts.sort((a, b) => a.offset - b.offset);
           const blob = new Blob(
-            writer.memoryParts.map((p) => p.data),
+            writer.memoryParts.map((p) => p.data.buffer as ArrayBuffer),
             { type: writer.mime },
           );
           const file = new File([blob], safeFileName(writer.name), { type: writer.mime });
@@ -580,6 +676,18 @@ export function joinP2PRoomReceiver(params: {
     ch.binaryType = "arraybuffer";
     if (ch.label === "ctrl") {
       ctrlChannel = ch;
+      ch.onopen = () => {
+        try {
+          ch.send(
+            JSON.stringify({
+              type: "PEER_HELLO",
+              peerProfile: effectiveReceiverProfile,
+            } satisfies P2PControlMsg),
+          );
+        } catch {
+          // Non-fatal
+        }
+      };
       ch.onmessage = (e) => {
         try {
           void handleControl(JSON.parse(String(e.data)) as P2PControlMsg);
@@ -615,19 +723,27 @@ export function joinP2PRoomReceiver(params: {
   channel
     .on("broadcast", { event: "signal" }, async ({ payload }) => {
       if (aborted) return;
-      const msg = payload as { kind: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+      const msg = payload as {
+        kind: string;
+        sdp?: RTCSessionDescriptionInit;
+        candidate?: RTCIceCandidateInit;
+        peerProfile?: P2PPeerProfile;
+      };
       try {
         if (msg.kind === "offer" && msg.sdp) {
+          if (msg.peerProfile) {
+            connectedSender = msg.peerProfile;
+          }
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           await channel.send({
             type: "broadcast",
             event: "signal",
-            payload: { kind: "answer", sdp: answer },
+            payload: { kind: "answer", sdp: answer, peerProfile: effectiveReceiverProfile },
           });
           connKind = await detectConnectionKind(pc);
-          emit({ state: "connected", connectionKind: connKind });
+          emit({ state: "connected", connectionKind: connKind, connectedPeer: connectedSender });
         } else if (msg.kind === "ice" && msg.candidate) {
           await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
         }
@@ -643,7 +759,7 @@ export function joinP2PRoomReceiver(params: {
         void channel.send({
           type: "broadcast",
           event: "signal",
-          payload: { kind: "peer-join" },
+          payload: { kind: "peer-join", peerProfile: effectiveReceiverProfile },
         });
       }
     });

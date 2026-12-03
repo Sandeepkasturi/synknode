@@ -274,7 +274,12 @@ export async function prepareScannedDocuments(
       const encoded = await reencodeImage(slides[i].dataUrl, mime, 0.93);
       const { bytes } = dataUrlToBytes(encoded);
       const suffix = slides.length > 1 ? `_slide_${i + 1}` : "";
-      files.push(new File([bytes], `${baseName}${suffix}.${format}`, { type: mime, lastModified: Date.now() }));
+      files.push(
+        new File([bytes.slice().buffer as ArrayBuffer], `${baseName}${suffix}.${format}`, {
+          type: mime,
+          lastModified: Date.now(),
+        }),
+      );
     }
     return files;
   }
@@ -290,7 +295,7 @@ export async function prepareScannedDocuments(
     const docxBytes = buildDocxBytes(encodedSlides, baseName);
     return [
       new File(
-        [docxBytes],
+        [docxBytes.slice().buffer as ArrayBuffer],
         `${baseName}.docx`,
         {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

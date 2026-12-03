@@ -28,6 +28,7 @@ import { useDeviceIdentity } from "@/context/DeviceContext";
 import { useScanner } from "@/context/ScannerContext";
 import { Avatar3D } from "@/components/Avatar3D";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
+import { ConnectedPeerCard } from "@/components/p2p/ConnectedPeerCard";
 import {
   buildRoomShareUrl,
   checkRoomCreationRateLimit,
@@ -239,6 +240,12 @@ export const SenderForm: React.FC = () => {
     p2pSessionRef.current = startP2PSenderRoom({
       roomCode: code,
       senderName: cleanName,
+      senderProfile: {
+        username: cleanName,
+        avatarId: identity?.avatarId,
+        deviceLabel: identity?.deviceLabel,
+        role: "sender",
+      },
       files: selectedFiles,
       onStats: (stats) => {
         setP2PStats(stats);
@@ -430,6 +437,14 @@ export const SenderForm: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {p2pStats?.connectedPeer && (
+            <ConnectedPeerCard
+              peer={p2pStats.connectedPeer}
+              connectionKind={p2pStats.connectionKind}
+              state={p2pStats.state}
+            />
+          )}
 
           {/* 3-Column P2P Telemetry Strip */}
           <div className="grid grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-3 px-2 text-center">

@@ -8,7 +8,6 @@ import {
   Send,
   Upload,
   Wifi,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
@@ -142,7 +141,7 @@ export const DirectShareDialog: React.FC<DirectShareDialogProps> = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[460px] rounded-[28px] p-0 overflow-hidden border-border/60 bg-card shadow-2xl">
-        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-6 py-4 flex items-center justify-between">
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-6 py-4 pr-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2563EB] text-white">
               <Laptop className="h-4 w-4" />
@@ -154,15 +153,6 @@ export const DirectShareDialog: React.FC<DirectShareDialogProps> = ({
               </DialogDescription>
             </DialogHeader>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onOpenChange(false)}
-            className="rounded-lg"
-            aria-label="Close direct share"
-          >
-            <X className="h-4 w-4" />
-          </Button>
         </div>
 
         <div className="p-6 space-y-5">

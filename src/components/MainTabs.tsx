@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,24 +21,43 @@ import { useScanner } from "@/context/ScannerContext";
 import { cn } from "@/lib/utils";
 
 export const MainTabs: React.FC = () => {
-  const [params] = useSearchParams();
+  const [params, setSearchParams] = useSearchParams();
   const roomFromUrl = params.get("room");
+  const directionParam = params.get("direction");
   const [direction, setDirection] = useState<"send" | "receive">(() =>
-    roomFromUrl ? "receive" : "send",
+    roomFromUrl || directionParam === "receive" ? "receive" : "send",
   );
   const [directOpen, setDirectOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
+  const [panelHighlight, setPanelHighlight] = useState(false);
+  const workspacePanelRef = useRef<HTMLDivElement | null>(null);
 
   const { identity, registeredDevices, ipAddress } = useDeviceIdentity();
   const { openScanner } = useScanner();
 
+  const navigateToDirection = (nextDir: "send" | "receive") => {
+    setDirection(nextDir);
+    const nextParams = new URLSearchParams(params);
+    nextParams.set("view", "transfer");
+    nextParams.set("direction", nextDir);
+    setSearchParams(nextParams, { replace: true });
+    setPanelHighlight(true);
+    window.setTimeout(() => setPanelHighlight(false), 900);
+    window.requestAnimationFrame(() => {
+      workspacePanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
   useEffect(() => {
-    if (roomFromUrl) {
+    if (roomFromUrl || directionParam === "receive") {
       setDirection("receive");
-    } else if (params.get("code") || params.get("mode") === "send") {
+    } else if (directionParam === "send") {
+      setDirection("send");
+    }
+    if (params.get("code") || params.get("mode") === "send") {
       setDirectOpen(true);
     }
-  }, [params, roomFromUrl]);
+  }, [params, roomFromUrl, directionParam]);
 
   const otherUsers = registeredDevices.filter(
     (d) => !identity || d.username.toLowerCase() !== identity.username.toLowerCase(),
@@ -60,7 +79,7 @@ export const MainTabs: React.FC = () => {
           <div className="grid grid-cols-2 gap-3.5 min-w-0">
             <button
               type="button"
-              onClick={() => setDirection("send")}
+              onClick={() => navigateToDirection("send")}
               className={cn(
                 "hero-send-card relative overflow-hidden rounded-[22px] p-4 sm:p-5 text-center text-white transition-all min-w-0 hover:-translate-y-0.5 active:scale-[0.98]",
                 direction === "send"
@@ -83,7 +102,7 @@ export const MainTabs: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setDirection("receive")}
+              onClick={() => navigateToDirection("receive")}
               className={cn(
                 "hero-receive-card relative overflow-hidden rounded-[22px] p-4 sm:p-5 text-center text-white transition-all min-w-0 hover:-translate-y-0.5 active:scale-[0.98]",
                 direction === "receive"
@@ -227,8 +246,17 @@ export const MainTabs: React.FC = () => {
         </div>
 
         {/* Right Workspace Column */}
-        <div className="space-y-4 min-w-0">
-          <div className="surface-card p-4 sm:p-6 min-w-0 overflow-hidden">
+        <div
+          id="transfer-workspace-panel"
+          ref={workspacePanelRef}
+          className="space-y-4 min-w-0 scroll-mt-20"
+        >
+          <div
+            className={cn(
+              "surface-card p-4 sm:p-6 min-w-0 overflow-hidden transition-all duration-300",
+              panelHighlight && "ring-2 ring-[#2563EB]/60",
+            )}
+          >
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">

@@ -1,6 +1,7 @@
 import React from "react";
 import {
   ChartNoAxesColumn,
+  Download,
   ListChecks,
   Moon,
   QrCode,
@@ -10,12 +11,14 @@ import {
   Sun,
   UserCircle2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useDeviceIdentity } from "@/context/DeviceContext";
 import { useScanner } from "@/context/ScannerContext";
+import { usePwaInstall } from "@/lib/pwaInstall";
 import { Avatar3D } from "@/components/Avatar3D";
 import { BrandMark } from "@/components/BrandMark";
 
@@ -24,7 +27,15 @@ export const Header: React.FC = () => {
   const { hasAnalyticsAccess } = useAuth();
   const { identity, setOnboardingOpen } = useDeviceIdentity();
   const { openScanner } = useScanner();
+  const { canOneClickInstall, isInstalled, triggerInstall } = usePwaInstall();
   const { pathname, search } = useLocation();
+
+  const handleHeaderInstall = async () => {
+    const res = await triggerInstall();
+    if (res === "accepted") {
+      toast.success("SynkNode app installed!");
+    }
+  };
   const view = new URLSearchParams(search).get("view") || "transfer";
 
   const nav = [
@@ -82,6 +93,18 @@ export const Header: React.FC = () => {
         </nav>
 
         <div className="desktop-header-actions hidden md:flex items-center gap-2">
+          {!isInstalled && canOneClickInstall && (
+            <button
+              type="button"
+              onClick={() => void handleHeaderInstall()}
+              className="header-action-square"
+              aria-label="Install SynkNode App"
+              title="Install SynkNode App (1-Click)"
+            >
+              <Download className="h-4 w-4 text-[#10B981]" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("synknode:open-welcome"))}
@@ -135,6 +158,16 @@ export const Header: React.FC = () => {
         </div>
 
         <div className="mobile-topbar-actions">
+          {!isInstalled && canOneClickInstall && (
+            <button
+              type="button"
+              className="header-action-square"
+              aria-label="Install SynkNode App"
+              onClick={() => void handleHeaderInstall()}
+            >
+              <Download className="h-4 w-4 text-[#10B981]" />
+            </button>
+          )}
           <button
             type="button"
             className="header-action-square"

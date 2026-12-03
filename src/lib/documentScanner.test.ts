@@ -53,6 +53,64 @@ describe("document scanner edge detection and homography", () => {
     expect(res.quad[2].x).toBeLessThan(0.84);
   });
 
+  test("locks accurately onto tilted perspective quadrilateral even with clutter on desk edge", () => {
+    const w = 220;
+    const h = 160;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        // Wood-textured subtle background
+        const grain = Math.sin(y * 0.4) * 6;
+        data[i] = 75 + grain;
+        data[i + 1] = 62 + grain;
+        data[i + 2] = 52 + grain;
+        data[i + 3] = 255;
+      }
+    }
+    // Stray desk pen bar along very left border to confuse naive ray-hitters
+    for (let y = 10; y < 140; y++) {
+      for (let x = 4; x < 12; x++) {
+        const i = (y * w + x) * 4;
+        data[i] = 210; data[i + 1] = 210; data[i + 2] = 210;
+      }
+    }
+    // Tilted paper quad: TL(52,24), TR(178,34), BR(190,136), BL(42,126)
+    const poly = [
+      { x: 52, y: 24 },
+      { x: 178, y: 34 },
+      { x: 190, y: 136 },
+      { x: 42, y: 126 },
+    ];
+    const insidePoly = (px: number, py: number) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, yi = poly[i].y;
+        const xj = poly[j].x, yj = poly[j].y;
+        if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (insidePoly(x, y)) {
+          const i = (y * w + x) * 4;
+          data[i] = 245; data[i + 1] = 246; data[i + 2] = 248;
+        }
+      }
+    }
+
+    const res = detectDocumentQuad({ width: w, height: h, data } as unknown as ImageData);
+    expect(res.detected).toBe(true);
+    // TL ~(0.236, 0.15), BR ~(0.864, 0.85) — must lock paper and ignore left clutter pen
+    expect(res.quad[0].x).toBeGreaterThan(0.18);
+    expect(res.quad[0].x).toBeLessThan(0.3);
+    expect(res.quad[2].x).toBeGreaterThan(0.78);
+    expect(res.quad[2].x).toBeLessThan(0.92);
+  });
+
   test("solves projective homography mapping destination rectangle back to source quad", () => {
     const srcQuad: [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }] = [
       { x: 120, y: 80 },

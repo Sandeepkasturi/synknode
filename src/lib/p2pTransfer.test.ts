@@ -5,6 +5,7 @@ import {
   encodeChunkFrame,
   FRAME_HEADER_BYTES,
   generateRoomCode,
+  parseRoomQrPayload,
   pickChunkSize,
   CHUNK_SIZE_LARGE,
   CHUNK_SIZE_STANDARD,
@@ -49,5 +50,17 @@ describe("4-channel P2P framing and 5GB per-file validation", () => {
     expect(code.startsWith("SN-")).toBe(true);
     const url = buildRoomShareUrl(code, "deadbeef1234");
     expect(url).toContain(`?room=${code}#key=deadbeef1234`);
+  });
+
+  test("parses scanned room QR URLs, pair URLs, and raw SN codes", () => {
+    expect(parseRoomQrPayload("https://synknode.com/?room=sn-91ab2c#key=secret77")).toEqual({
+      roomCode: "SN-91AB2C",
+      hashKey: "secret77",
+    });
+    expect(parseRoomQrPayload("#sn-88zz44")).toEqual({ roomCode: "SN-88ZZ44" });
+    expect(parseRoomQrPayload("https://synknode.com/direct?code=a7k9p2")).toEqual({
+      pairCode: "A7K9P2",
+    });
+    expect(parseRoomQrPayload("   ")).toBeNull();
   });
 });

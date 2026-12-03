@@ -21,10 +21,29 @@ export default defineConfig(({ mode }) => ({
       registerType: "autoUpdate",
       manifest: false,
       devOptions: { enabled: false },
+      injectManifest: {
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+      },
     }),
     mode === 'development' &&
     componentTagger(),
   ].filter(Boolean),
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("react-dom") || id.includes("react-router")) return "react-vendor";
+            if (id.includes("framer-motion") || id.includes("jsqr") || id.includes("qrcode")) {
+              return "motion-qr";
+            }
+            if (id.includes("jspdf") || id.includes("html2canvas")) return "pdf-export";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

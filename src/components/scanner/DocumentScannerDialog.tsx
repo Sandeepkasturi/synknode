@@ -16,7 +16,6 @@ import {
   Sparkles,
   Trash2,
   Wand2,
-  X,
   Zap,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -27,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useDeviceIdentity } from "@/context/DeviceContext";
 import { useSenderPeer } from "@/hooks/useSenderPeer";
+import { saveToUserSpace } from "@/lib/userSpace";
 import {
   DEFAULT_GUIDE_QUAD,
   detectDocumentQuad,
@@ -96,7 +96,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
   onOpenChange,
   onAttachFiles,
 }) => {
-  const { identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
+  const { deviceId, identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
   const { sendFiles, transferProgress } = useSenderPeer();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -473,8 +473,21 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
       );
 
       if (mode === "attach" && onAttachFiles) {
+        let savedLocalCount = 0;
+        for (const preparedFile of preparedFiles) {
+          try {
+            await saveToUserSpace(deviceId || cleanSender || "local-device", preparedFile);
+            savedLocalCount++;
+          } catch {
+            // Quota full or IndexedDB unavailable — still allow attaching to send box
+          }
+        }
         onAttachFiles(preparedFiles);
-        toast.success(`Prepared ${preparedFiles.map((f) => f.name).join(", ")} and added to Send box`);
+        toast.success(
+          savedLocalCount > 0
+            ? `Saved ${preparedFiles.map((f) => f.name).join(", ")} to My Space (Local) & added to Send box`
+            : `Prepared ${preparedFiles.map((f) => f.name).join(", ")} and added to Send box`,
+        );
         onOpenChange(false);
         return;
       }
@@ -518,17 +531,17 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl p-0 overflow-hidden rounded-[28px] border-border/60 bg-card shadow-2xl max-h-[94svh] flex flex-col">
-        {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border/60 bg-card/95 shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white">
+        {/* Top bar (pr-14 reserves space for single DialogContent close button) */}
+        <div className="flex items-center justify-between gap-3 px-5 py-4 pr-14 border-b border-border/60 bg-card/95 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white">
               <ScanLine className="h-5 w-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <DialogTitle className="text-base font-bold text-foreground">
                 Scan to Document
               </DialogTitle>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground truncate">
                 {stage === "camera"
                   ? "Smart edge outlining · Point at any document, card, or photo"
                   : stage === "crop"
@@ -538,7 +551,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {slides.length > 0 && stage !== "deck" && (
               <Button
                 size="sm"
@@ -548,15 +561,6 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                 Submit ({slides.length})
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onOpenChange(false)}
-              className="rounded-full h-9 w-9"
-              aria-label="Close scanner"
-            >
-              <X className="h-4 w-4" />
-            </Button>
           </div>
         </div>
 

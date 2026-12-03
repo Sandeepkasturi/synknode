@@ -14,6 +14,7 @@ import {
   Lock,
   LogIn,
   Power,
+  QrCode,
   Radio,
   Settings,
   Share2,
@@ -21,12 +22,16 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useQueue } from "@/context/QueueContext";
+import { useDeviceIdentity } from "@/context/DeviceContext";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { LoginDialog } from "@/components/auth/LoginDialog";
 import { ManageReceiversDialog } from "@/components/auth/ManageReceiversDialog";
+import { QRScannerDialog } from "@/components/scanner/QRScannerDialog";
+import { ConnectedPeerCard } from "@/components/p2p/ConnectedPeerCard";
 import {
   joinP2PRoomReceiver,
+  parseRoomQrPayload,
   type FileSystemDirectoryHandleLike,
   type P2PFileManifest,
   type P2PSessionHandle,
@@ -44,12 +49,14 @@ const formatSize = (bytes: number) => {
 };
 
 export const ReceiverPanel: React.FC = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const roomFromUrl = searchParams.get("room") || "";
   const [receiveMode, setReceiveMode] = useState<ReceiveMode>(roomFromUrl ? "p2p" : "srgec");
+  const { identity, deviceLabel } = useDeviceIdentity();
 
   // P2P Room receiver state
   const [roomInput, setRoomInput] = useState(roomFromUrl);
+  const [qrScanOpen, setQrScanOpen] = useState(false);
   const [p2pManifest, setP2PManifest] = useState<P2PFileManifest[]>([]);
   const [p2pSender, setP2PSender] = useState("");
   const [p2pStats, setP2PStats] = useState<P2PTransferStats | null>(null);
@@ -68,10 +75,10 @@ export const ReceiverPanel: React.FC = () => {
     };
   }, []);
 
-  const joinRoom = async (useFolderPicker: boolean) => {
-    const code = roomInput.trim().replace(/^#/, "").toUpperCase();
+  const joinRoom = async (useFolderPicker: boolean, overrideCode?: string) => {
+    const code = (overrideCode ?? roomInput).trim().replace(/^#/, "").toUpperCase();
     if (!code) {
-      toast.error("Enter the room code (e.g. SN-8492AB)");
+      toast.error("Enter the room code (e.g. SN-8492AB) or scan a QR code");
       return;
     }
 
@@ -104,6 +111,12 @@ export const ReceiverPanel: React.FC = () => {
 
     p2pRef.current = joinP2PRoomReceiver({
       roomCode: code,
+      receiverProfile: {
+        username: identity?.username || "Receiver",
+        avatarId: identity?.avatarId,
+        deviceLabel,
+        role: "receiver",
+      },
       directoryHandle: dirHandle,
       onManifest: (files, senderName) => {
         setP2PManifest(files);
@@ -118,6 +131,32 @@ export const ReceiverPanel: React.FC = () => {
         }
       },
     });
+  };
+
+  const handleRoomQrScanned = (rawText: string) => {
+    const parsed = parseRoomQrPayload(rawText);
+    if (!parsed) {
+      toast.error("Unrecognized SynkNode QR code.");
+      return;
+    }
+
+    if (parsed.pairCode) {
+      const next = new URLSearchParams(searchParams);
+      next.set("code", parsed.pairCode);
+      setSearchParams(next);
+      toast.success(`Quick Pair code ${parsed.pairCode} detected!`);
+      return;
+    }
+
+    if (parsed.roomCode) {
+      if (parsed.hashKey) {
+        window.location.hash = `key=${encodeURIComponent(parsed.hashKey)}`;
+      }
+      setRoomInput(parsed.roomCode);
+      setReceiveMode("p2p");
+      toast.success(`Joined room #${parsed.roomCode} from QR`);
+      void joinRoom(false, parsed.roomCode);
+    }
   };
 
   // Existing SRGEC staff receiver state
@@ -166,6 +205,7 @@ export const ReceiverPanel: React.FC = () => {
     <div className="space-y-4">
       <LoginDialog open={showLogin} onOpenChange={setShowLogin} />
       <ManageReceiversDialog open={showManageReceivers} onOpenChange={setShowManageReceivers} />
+      <QRScannerDialog open={qrScanOpen} onOpenChange={setQrScanOpen} onDetected={handleRoomQrScanned} />
 
       <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1">
         <button
@@ -199,9 +239,21 @@ export const ReceiverPanel: React.FC = () => {
       {receiveMode === "p2p" ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 space-y-3">
-            <label htmlFor="p2p-room-input" className="text-xs font-semibold text-foreground">
-              Enter Room Code (from Sender URL or QR)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="p2p-room-input" className="text-xs font-semibold text-foreground">
+                Enter Room Code (or Scan Sender QR)
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setQrScanOpen(true)}
+                className="h-8 rounded-lg px-2.5 text-xs font-semibold text-[#2563EB]"
+              >
+                <QrCode className="h-3.5 w-3.5 mr-1.5" />
+                Scan QR Code
+              </Button>
+            </div>
             <Input
               id="p2p-room-input"
               value={roomInput}
@@ -264,6 +316,19 @@ export const ReceiverPanel: React.FC = () => {
 
           {p2pStats && (
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
+              {(p2pStats.connectedPeer || p2pSender) && (
+                <ConnectedPeerCard
+                  peer={
+                    p2pStats.connectedPeer || {
+                      username: p2pSender,
+                      role: "sender",
+                    }
+                  }
+                  connectionKind={p2pStats.connectionKind}
+                  state={p2pStats.state}
+                />
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[#10B981]">
                   <span className="p2p-dot" />

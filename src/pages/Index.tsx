@@ -13,17 +13,29 @@ import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { usePwaInstall } from "@/lib/pwaInstall";
+import { toast } from "sonner";
 import { LoginDialog } from "@/components/auth/LoginDialog";
 import { InstallPrompt } from "@/components/InstallPrompt";
-import { Moon, Sun, Info, Sparkles, Shield, FileText, BarChart3, Lock, LogOut } from "lucide-react";
+import { Download, Moon, Sun, Info, Sparkles, Shield, FileText, BarChart3, Lock, LogOut } from "lucide-react";
 
 const Index: React.FC = () => {
   const [params] = useSearchParams();
   const view = params.get("view") || "transfer";
   const { theme, toggleTheme } = useTheme();
   const { user, hasAnalyticsAccess, signOut } = useAuth();
+  const { canOneClickInstall, isInstalled, platform, instructions, triggerInstall } = usePwaInstall();
   const [showLogin, setShowLogin] = useState(false);
   const [showEditIdentity, setShowEditIdentity] = useState(false);
+
+  const handleSettingsInstall = async () => {
+    const res = await triggerInstall();
+    if (res === "accepted") {
+      toast.success("SynkNode app installed to your device!");
+    } else if (res === "instructions") {
+      toast.info(instructions);
+    }
+  };
 
   return (
     <QueueProvider>
@@ -104,6 +116,33 @@ const Index: React.FC = () => {
                       {theme === "dark" ? "Dark theme" : "Light theme"}
                     </Button>
                   </div>
+
+                  {!isInstalled && (
+                    <div className="settings-row flex-wrap gap-3">
+                      <span className="flex items-center gap-3 text-sm font-medium">
+                        <Download className="h-4 w-4 text-[#10B981]" />
+                        <span>
+                          SynkNode App (PWA)
+                          <span className="block text-[11px] font-normal text-muted-foreground">
+                            {canOneClickInstall
+                              ? "Ready for 1-click full-screen installation"
+                              : platform === "ios"
+                                ? "Use Safari Share → Add to Home Screen"
+                                : "Install as a standalone full-screen app"}
+                          </span>
+                        </span>
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleSettingsInstall()}
+                        className="rounded-full h-9 bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+                      >
+                        <Download className="h-3.5 w-3.5 mr-1.5" />
+                        {canOneClickInstall ? "Install App" : "How to Install"}
+                      </Button>
+                    </div>
+                  )}
 
                   <div className="settings-row flex-wrap gap-3">
                     <span className="flex items-center gap-3 text-sm font-medium">
