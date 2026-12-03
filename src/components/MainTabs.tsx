@@ -1,18 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
-  FolderOpen,
-  Globe,
+  Building2,
   Laptop,
-  Radio,
   ScanLine,
   UserPlus,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Avatar3D } from "@/components/Avatar3D";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
-import { DirectShareDialog } from "@/components/device/DirectShareDialog";
 import { SenderForm } from "./sender/SenderForm";
 import { ReceiverPanel } from "./receiver/ReceiverPanel";
 import { SenderQueue } from "./sender/SenderQueue";
@@ -22,17 +20,15 @@ import { cn } from "@/lib/utils";
 
 export const MainTabs: React.FC = () => {
   const [params, setSearchParams] = useSearchParams();
-  const roomFromUrl = params.get("room");
   const directionParam = params.get("direction");
   const [direction, setDirection] = useState<"send" | "receive">(() =>
-    roomFromUrl || directionParam === "receive" ? "receive" : "send",
+    directionParam === "receive" ? "receive" : "send",
   );
-  const [directOpen, setDirectOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [panelHighlight, setPanelHighlight] = useState(false);
   const workspacePanelRef = useRef<HTMLDivElement | null>(null);
 
-  const { identity, registeredDevices, ipAddress } = useDeviceIdentity();
+  const { identity, deviceLabel } = useDeviceIdentity();
   const { openScanner } = useScanner();
 
   const navigateToDirection = (nextDir: "send" | "receive") => {
@@ -49,33 +45,25 @@ export const MainTabs: React.FC = () => {
   };
 
   useEffect(() => {
-    if (roomFromUrl || directionParam === "receive") {
+    if (directionParam === "receive") {
       setDirection("receive");
     } else if (directionParam === "send") {
       setDirection("send");
     }
-    if (params.get("code") || params.get("mode") === "send") {
-      setDirectOpen(true);
-    }
-  }, [params, roomFromUrl, directionParam]);
-
-  const otherUsers = registeredDevices.filter(
-    (d) => !identity || d.username.toLowerCase() !== identity.username.toLowerCase(),
-  );
+  }, [directionParam]);
 
   return (
     <div className="space-y-5 min-w-0">
-      <DirectShareDialog open={directOpen} onOpenChange={setDirectOpen} />
       <DeviceIdentityDialog
         open={identityOpen}
         onOpenChange={setIdentityOpen}
         mode={identity ? "edit" : "onboarding"}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] gap-5 items-start">
-        {/* Left Column: Mode Switcher, Quick Tools, Nearby/Active Peers Radar */}
-        <div className="space-y-4 min-w-0">
-          {/* Restored Vivid Electric Blue Send & Magenta Receive Hero Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Top-Left Block (Mobile first, Desktop col 1): Send / Receive Switcher, Scan to Document, Device Identity */}
+        <div className="lg:col-span-5 space-y-4 min-w-0">
+          {/* Electric Blue Send & Magenta Receive Hero Cards */}
           <div className="grid grid-cols-2 gap-3.5 min-w-0">
             <button
               type="button"
@@ -95,7 +83,9 @@ export const MainTabs: React.FC = () => {
                 </span>
                 <div>
                   <p className="text-sm sm:text-base font-bold leading-tight">Send File</p>
-                  <p className="mt-0.5 font-mono text-[10px] text-white/85">P2P 5GB · SRGEC</p>
+                  <p className="mt-0.5 font-mono text-[10px] text-white/90">
+                    To SRGEC · Unlimited
+                  </p>
                 </div>
               </div>
             </button>
@@ -119,137 +109,75 @@ export const MainTabs: React.FC = () => {
                 <div>
                   <p className="text-sm sm:text-base font-bold leading-tight">Receive File</p>
                   <p className="mt-0.5 font-mono text-[10px] text-white/90 inline-flex items-center gap-1 justify-center">
-                    <span className="p2p-dot" /> Room &amp; SRGEC
+                    <span className="p2p-dot" /> SRGEC Room
                   </p>
                 </div>
               </div>
             </button>
           </div>
 
-          {/* Quick Utility Actions */}
-          <div className="grid grid-cols-2 gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={openScanner}
-              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
-            >
-              <ScanLine className="h-4 w-4 text-[#2563EB] shrink-0" />
-              <span className="truncate">Scan to Document</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDirectOpen(true)}
-              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
-            >
-              <Laptop className="h-4 w-4 text-[#2563EB] shrink-0" />
-              <span className="truncate">Quick Pair Code</span>
-            </button>
-
-            <Link
-              to="/space"
-              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
-            >
-              <FolderOpen className="h-4 w-4 text-[#2563EB] shrink-0" />
-              <span className="truncate">My Space (Local)</span>
-            </Link>
-
-            <Link
-              to="/share"
-              className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
-            >
-              <Globe className="h-4 w-4 text-[#10B981] shrink-0" />
-              <span className="truncate">Share Inbox</span>
-            </Link>
-          </div>
-
-          {/* Clean Scannable Nearby / Active Devices Radar (Replaces bulky avatar strip) */}
-          <div className="surface-card p-4 space-y-3 min-w-0">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <Radio className="h-4 w-4 text-[#10B981] shrink-0" />
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-foreground truncate">Active Network Radar</h2>
-                  <p className="font-mono text-[10.5px] text-muted-foreground truncate">
-                    {identity ? `@${identity.username} · ${ipAddress}` : "Register device handle"}
-                  </p>
+          {/* Dedicated Scan to Document Action Card */}
+          <button
+            type="button"
+            onClick={openScanner}
+            className="w-full group surface-card p-4 flex items-center justify-between gap-3.5 text-left hover:border-[#2563EB] transition-all"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2563EB]/10 text-[#2563EB] group-hover:bg-[#2563EB] group-hover:text-white transition-colors">
+                <ScanLine className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="text-sm font-bold text-foreground">Scan to Document</p>
+                  <span className="hidden sm:inline-flex rounded-md bg-[#2563EB]/10 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#2563EB] shrink-0">
+                    SMART CROP
+                  </span>
                 </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
+                  Auto-align cards &amp; pages to PDF, DOCX, JPG, or PNG
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIdentityOpen(true)}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-foreground hover:border-[#2563EB] transition-colors"
-              >
-                <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
-                {identity ? "Switch" : "Register"}
-              </button>
             </div>
+            <span className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-foreground group-hover:border-[#2563EB] group-hover:text-[#2563EB] transition-colors">
+              Open <ArrowRight className="h-3 w-3" />
+            </span>
+          </button>
 
-            <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-              {/* Current Device Row */}
-              <button
-                type="button"
-                onClick={() => setIdentityOpen(true)}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-[var(--bg-subtle)] transition-colors"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="p2p-dot" />
-                  <Avatar3D
-                    avatarId={identity?.avatarId}
-                    name={identity?.username || "Device"}
-                    size="xs"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-foreground truncate">
-                      {identity ? `@${identity.username}` : "Unregistered Device"}
-                    </p>
-                    <p className="font-mono text-[10px] text-muted-foreground truncate">
-                      {ipAddress}
-                    </p>
-                  </div>
-                </div>
-                <span className="font-mono text-[10px] font-semibold text-[#10B981] shrink-0">
-                  THIS DEVICE
-                </span>
-              </button>
-
-              {otherUsers.length === 0 ? (
-                <div className="px-3 py-4 text-center text-[11px] text-muted-foreground">
-                  No other database peers observed yet.
-                </div>
-              ) : (
-                otherUsers.slice(0, 6).map((dev) => (
-                  <div
-                    key={dev.id}
-                    className="flex items-center justify-between gap-3 px-3 py-2.5 bg-[var(--bg-surface)]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="p2p-dot" />
-                      <Avatar3D avatarId={dev.avatarId} name={dev.username} size="xs" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-foreground truncate">
-                          {dev.username}
-                        </p>
-                        <p className="font-mono text-[10px] text-muted-foreground truncate">
-                          {dev.ipAddress || dev.deviceLabel || "Database peer"}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-mono text-[10.5px] text-muted-foreground shrink-0">
-                      {dev.transferCount ? `${dev.transferCount} files` : "READY"}
-                    </span>
-                  </div>
-                ))
-              )}
+          {/* Compact Device Identity Strip (IP hidden, no radar) */}
+          <div className="surface-card p-3.5 flex items-center justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Avatar3D
+                avatarId={identity?.avatarId}
+                name={identity?.username || "Device"}
+                size="sm"
+                online={Boolean(identity)}
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground truncate">
+                  {identity ? `@${identity.username}` : "Unregistered Device"}
+                </p>
+                <p className="text-[10.5px] text-muted-foreground flex items-center gap-1 truncate">
+                  <Laptop className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{deviceLabel}</span>
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setIdentityOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[11px] font-semibold text-foreground hover:border-[#2563EB] transition-colors"
+            >
+              <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
+              {identity ? "Switch" : "Register"}
+            </button>
           </div>
         </div>
 
-        {/* Right Workspace Column */}
+        {/* Main Workspace Panel (Mobile 2nd, Desktop col 2 spanning both rows) */}
         <div
           id="transfer-workspace-panel"
           ref={workspacePanelRef}
-          className="space-y-4 min-w-0 scroll-mt-20"
+          className="lg:col-span-7 lg:row-span-2 min-w-0 scroll-mt-20"
         >
           <div
             className={cn(
@@ -260,27 +188,29 @@ export const MainTabs: React.FC = () => {
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-                  {direction === "send" ? "Send Files" : "Receive Files"}
+                  {direction === "send" ? "Send Files to SRGEC" : "Receive Files (SRGEC)"}
                 </h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {direction === "send"
-                    ? "Stream up to 5.0 GB / file P2P directly or drop to the SRGEC queue."
-                    : "Join a P2P room with direct-to-disk streaming or open the SRGEC queue."}
+                    ? "Drop unlimited files of unlimited size or scan physical documents straight to SRGEC."
+                    : "Start the SRGEC staff receiver room to inspect and deliver incoming files."}
                 </p>
               </div>
               <span className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-foreground">
-                <span className="p2p-dot" />
-                {direction === "send" ? "TX READY" : "RX READY"}
+                <Building2 className="h-3 w-3 text-[#2563EB]" />
+                SRGEC · {direction === "send" ? "SEND" : "RECEIVE"}
               </span>
             </div>
 
             {direction === "send" ? <SenderForm /> : <ReceiverPanel />}
           </div>
+        </div>
 
-          {/* Latest Activities */}
+        {/* Bottom-Left Block (Mobile 3rd, Desktop col 1 below identity): Latest Activities */}
+        <div className="lg:col-span-5 min-w-0">
           <div className="surface-card p-4 sm:p-5 space-y-3 min-w-0 overflow-hidden">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-foreground">Latest activities</h2>
+              <h2 className="text-sm font-bold text-foreground">Latest SRGEC activities</h2>
               <Link
                 to="/?view=activity"
                 className="text-xs font-semibold text-[#2563EB] hover:underline"

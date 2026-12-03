@@ -21,7 +21,6 @@ import About from "./pages/About";
 import Privacy from "./pages/Privacy";
 import Terms from "./pages/Terms";
 import NotFound from "./pages/NotFound";
-import MySpace from "./pages/MySpace";
 import Share from "./pages/Share";
 import AnalyticsDashboard from "./pages/AnalyticsDashboard";
 
@@ -86,11 +85,8 @@ const App = () => {
                       <Route path="/about" element={<About />} />
                       <Route path="/privacy" element={<Privacy />} />
                       <Route path="/terms" element={<Terms />} />
-                      <Route path="/space" element={<MySpace />} />
-                      <Route path="/share" element={<Share />} />
                       <Route path="/incoming-shares" element={<Share />} />
                       <Route path="/dashboard" element={<AnalyticsDashboard />} />
-                      <Route path="/direct" element={<Index />} />
                       <Route path="*" element={<NotFound />} />
                     </Routes>
                   </BrowserRouter>

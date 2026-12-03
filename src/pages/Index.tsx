@@ -96,7 +96,7 @@ const Index: React.FC = () => {
             <>
               <div className="workspace-heading">
                 <h1>Profile &amp; Settings</h1>
-                <p>Manage your registered device identity, activity stats, and preferences.</p>
+                <p>Manage your registered username, real SRGEC send activity, appearance, and feedback.</p>
               </div>
 
               <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr] items-start">

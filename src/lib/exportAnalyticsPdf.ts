@@ -398,7 +398,7 @@ export function exportExecutiveAnalyticsPdf(
     {
       title: "TOTAL CAPACITY",
       value: formatBytesReadable(data.capacity.totalEventBytes),
-      sub: `${formatBytesReadable(data.capacity.uploadedBytes)} up · 50 GB/24h cap`,
+      sub: `${formatBytesReadable(data.capacity.uploadedBytes)} up · Unlimited uploads`,
     },
     {
       title: "NO. OF USERS",
@@ -636,16 +636,16 @@ export function exportExecutiveAnalyticsPdf(
     head: [["Capacity & Payload Breakdown", "Files / Limit", "Volume / Usage", "Share / Utilization"]],
     body: [
       [
-        "Active Pending Queue vs 5 GB Batch Cap",
+        "Active Pending SRGEC Queue",
         `${data.overview.pendingFilesCount} files queued`,
         formatBytesReadable(data.capacity.pendingQueueBytes),
-        `${data.capacity.pendingVsBatchCapPct.toFixed(2)}% of 5 GB cap`,
+        "Unlimited batch size",
       ],
       [
-        "Peak 24h Single Sender vs 50 GB Quota",
-        "24h rolling cap: 50 GB",
+        "Peak 24h Single Sender Volume",
+        "Unlimited daily quota",
         formatBytesReadable(data.capacity.peakSender24hBytes),
-        `${data.capacity.peakSenderQuotaPct.toFixed(2)}% of daily quota`,
+        "Unlimited file size",
       ],
       ...data.capacity.fileTypeBreakdown.map((ft) => [
         `Payload Type: ${ft.category}`,

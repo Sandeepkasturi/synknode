@@ -2,7 +2,7 @@
   "id": "/",
   "name": "SynkNode Secure Transfer",
   "short_name": "SynkNode",
-  "description": "Direct peer-to-peer file streaming, smart document scanning, and local browser vault.",
+  "description": "Fast, secure file transfer to SRGEC with smart Scan to Document and unlimited uploads.",
   "start_url": "/?view=transfer",
   "scope": "/",
   "display": "standalone",
@@ -31,7 +31,6 @@
   },
   "shortcuts": [
     { "name": "Send files", "short_name": "Send", "url": "/?view=transfer&direction=send" },
-    { "name": "Receive files", "short_name": "Receive", "url": "/?view=transfer&direction=receive" },
-    { "name": "My Space", "short_name": "Storage", "url": "/space" }
+    { "name": "Receive files", "short_name": "Receive", "url": "/?view=transfer&direction=receive" }
   ]
 }

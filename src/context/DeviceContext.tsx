@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { supabase } from "@/integrations/supabase/client";
 import {
   checkUsernameAvailability,
-  detectDeviceIpAddress,
   detectDeviceLabel,
   getOrCreateDeviceId,
   listRegisteredDevices,
@@ -40,7 +39,7 @@ const SESSION_DISMISS_KEY = "synknode_onboarding_dismissed_v1";
 export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [deviceId] = useState<string>(() => getOrCreateDeviceId());
   const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
-  const [ipAddress, setIpAddress] = useState<string>("Detecting…");
+  const [ipAddress] = useState<string>("Private (Hidden)");
   const [deviceLabel] = useState<string>(() => detectDeviceLabel());
   const [loading, setLoading] = useState(true);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -55,25 +54,19 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let cancelled = false;
 
     const bootstrap = async () => {
-      const [stored, detectedIp] = await Promise.all([
-        readStoredDeviceIdentity(),
-        detectDeviceIpAddress(),
-      ]);
+      const stored = await readStoredDeviceIdentity();
 
       if (cancelled) return;
-      setIpAddress(detectedIp);
 
       if (stored) {
         setIdentity(stored);
-        // Refresh IP & last_seen_at in background if IP changed or never synced
-        if (stored.ipAddress !== detectedIp || !stored.syncedToDb) {
-          const updated: DeviceIdentity = { ...stored, ipAddress: detectedIp, deviceLabel };
+        if (!stored.syncedToDb || stored.ipAddress !== "hidden") {
+          const updated: DeviceIdentity = { ...stored, ipAddress: "hidden", deviceLabel };
           setIdentity(updated);
           void persistDeviceIdentityLocally(updated);
           void registerDeviceIdentity({
             username: stored.username,
             avatarId: stored.avatarId,
-            ipAddress: detectedIp,
             deviceId: stored.deviceId,
           }).then((res) => {
             if (!cancelled && res.ok && res.identity) {
@@ -126,11 +119,9 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const saveDeviceUsername = useCallback(
     async ({ username, avatarId }: { username: string; avatarId?: string }) => {
-      const freshIp = ipAddress === "Detecting…" ? await detectDeviceIpAddress() : ipAddress;
       const result = await registerDeviceIdentity({
         username,
         avatarId: avatarId || identity?.avatarId || "avatar-1",
-        ipAddress: freshIp,
         deviceId,
       });
 
@@ -144,7 +135,7 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return { ok: false, reason: result.reason, suggestions: result.suggestions };
     },
-    [deviceId, identity?.avatarId, ipAddress, refreshRegisteredDevices],
+    [deviceId, identity?.avatarId, refreshRegisteredDevices],
   );
 
   return (

@@ -26,7 +26,7 @@ const About: React.FC = () => {
               About SynkNode
             </h1>
             <p className="text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
-              Industrial-precision peer-to-peer file streaming, smart document scanning, and local browser vault — built by SKAV TECH.
+              High-trust file delivery and smart document scanning tailored for SRGEC — built by SKAV TECH.
             </p>
             <div>
               <Button
@@ -46,20 +46,20 @@ const About: React.FC = () => {
           <div className="surface-card p-6 space-y-4">
             <h2 className="font-bold text-lg text-foreground">Architecture &amp; Purpose</h2>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              SynkNode eliminates bloated upload wait times and account friction. Using ephemeral Supabase Realtime Broadcast signaling and 4-channel parallel WebRTC DataChannels, files move directly browser-to-browser at up to 5 GB per file with zero file bytes persisted on our database.
+              SynkNode removes unnecessary friction from campus and team file delivery. Senders simply enter or claim a unique username, drag or scan unlimited files of any size, and push straight into the SRGEC delivery queue.
             </p>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              For campus classrooms and asynchronous delivery to SRGEC staff, SynkNode pairs direct P2P rooms with an organized FIFO Drop Queue, a built-in computer-vision Scan-to-Document studio (PDF, DOCX, JPG, PNG), and a strictly local IndexedDB My Space vault.
+              Equipped with an integrated computer-vision Scan-to-Document workflow (PDF, DOCX, JPG, PNG), malware file-header checks, automatic cleanup after download, and privacy-first profiles where IPs stay hidden.
             </p>
           </div>
 
           {/* Specs */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              { label: "Max P2P File", value: "5.0 GB" },
-              { label: "P2P Channels", value: "4× Parallel" },
-              { label: "Local My Space", value: "2.0 GB" },
-              { label: "SRGEC Queue", value: "72h Auto-Clean" },
+              { label: "File Count", value: "Unlimited" },
+              { label: "File Size", value: "Unlimited" },
+              { label: "Scan Output", value: "PDF / DOCX" },
+              { label: "SRGEC Queue", value: "Auto-Clean" },
             ].map((spec) => (
               <div
                 key={spec.label}

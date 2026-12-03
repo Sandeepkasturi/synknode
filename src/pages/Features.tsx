@@ -3,64 +3,64 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import {
-  FolderLock,
-  HardDrive,
+  BarChart3,
+  Building2,
+  Infinity as InfinityIcon,
   Lock,
-  Radio,
   ScanLine,
   Shield,
+  Smartphone,
   UserCheck,
-  Zap,
 } from "lucide-react";
 
 const features = [
   {
-    icon: Radio,
-    title: "4-Channel Direct P2P Streaming",
+    icon: Building2,
+    title: "Dedicated SRGEC Transfer Queue",
     description:
-      "Stripes file chunks across 4 parallel unordered WebRTC DataChannels with 64–128 KB framing and high-watermark buffering for full ISP line speeds.",
+      "Send files directly into SRGEC's organized delivery queue and let authorized SRGEC staff inspect, preview, and download in real time.",
   },
   {
-    icon: HardDrive,
-    title: "Up to 5 GB Per File · Unlimited Queue",
+    icon: InfinityIcon,
+    title: "Unlimited Files & Unlimited Size",
     description:
-      "Sequential multiplexing streams 100+ files up to 5.0 GB each over a single peer connection with zero cloud storage required for P2P bytes.",
-  },
-  {
-    icon: Zap,
-    title: "Direct-to-Disk Folder Writing",
-    description:
-      "Using the File System Access API, receivers pick a destination folder once and stream multi-gigabyte files directly to disk without RAM bloat.",
+      "No arbitrary file count caps, per-file MB walls, or 24-hour quota blocks — concurrent upload queuing handles large multi-file batches reliably.",
   },
   {
     icon: ScanLine,
     title: "Smart Scan to Document",
     description:
-      "Capture papers, ID cards, or notes with real-time edge outlining, 4-corner perspective warp, multi-slide decks, and export to PDF, DOCX, JPG, or PNG.",
-  },
-  {
-    icon: FolderLock,
-    title: "Local My Space (2 GB On-Device)",
-    description:
-      "Store private files strictly inside your own browser's IndexedDB on your device — never uploaded to SynkNode servers until you choose to send.",
+      "Capture papers, ID cards, or notes with automated edge/corner detection, perspective cropping, multi-slide decks, and export to PDF, DOCX, JPG, or PNG.",
   },
   {
     icon: UserCheck,
-    title: "Device & Unique Username Registry",
+    title: "Unique Username Registry (IP Hidden)",
     description:
-      "Register your device with a unique handle and IP profile, check availability among registered users in real time, and see live network peers.",
+      "Claim a unique sender handle with live availability checks to track your SRGEC sends while keeping your IP address hidden from public visibility.",
   },
   {
-    icon: Lock,
-    title: "DTLS 1.3 + Key-in-URL Protection",
+    icon: BarChart3,
+    title: "Real-Time Activity & Analytics",
     description:
-      "WebRTC encrypts all streams in transit via DTLS 1.3 while ephemeral #hash keys never leave your browser to Vercel or Supabase servers.",
+      "Track real files shared to SRGEC from your Profile Activity section plus full live queue visibility without mock placeholders.",
   },
   {
     icon: Shield,
-    title: "SRGEC Queue & Safety Checks",
+    title: "Malware Screening & Auto-Cleanup",
     description:
-      "Fallback SRGEC Drop Queue (100 MB/file, 72h auto-expiry) plus automatic warnings for risky executable extensions (.exe, .bat, .sh, .apk, .dmg).",
+      "Automatic signature checks block risky executables (.exe, .bat, .sh, .apk, .dmg) before upload, and delivered files are cleaned immediately.",
+  },
+  {
+    icon: Lock,
+    title: "Encrypted Transit & Private Controls",
+    description:
+      "All file uploads and downloads travel over TLS with temporary signed URLs; no files remain on storage after receiver delivery.",
+  },
+  {
+    icon: Smartphone,
+    title: "Edge-to-Edge PWA App",
+    description:
+      "One-click full-screen PWA installation across Desktop, Android, and iOS with Adaptive Light (Crisp Alabaster) & Dark (Matte Obsidian) modes.",
   },
 ];
 
@@ -79,10 +79,10 @@ const Features: React.FC = () => {
             Capabilities
           </p>
           <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-3">
-            Built for High-Trust File Transfer
+            Built for Fast, Focused File Delivery
           </h1>
           <p className="text-sm text-muted-foreground max-w-lg mx-auto">
-            Zero-storage 4-channel P2P streaming, smart document scanning, local device vault, and organized SRGEC room delivery.
+            Unlimited uploads to SRGEC, smart document scanning, privacy-first sender handles, and instant cleanup after delivery.
           </p>
         </motion.div>
 

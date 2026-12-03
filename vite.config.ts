@@ -34,8 +34,8 @@ export default defineConfig(({ mode }) => ({
         manualChunks(id) {
           if (id.includes("node_modules")) {
             if (id.includes("react-dom") || id.includes("react-router")) return "react-vendor";
-            if (id.includes("framer-motion") || id.includes("jsqr") || id.includes("qrcode")) {
-              return "motion-qr";
+            if (id.includes("framer-motion")) {
+              return "motion-vendor";
             }
             if (id.includes("jspdf") || id.includes("html2canvas")) return "pdf-export";
           }

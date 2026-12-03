@@ -17,35 +17,25 @@ const Privacy: React.FC = () => (
 
         <div className="space-y-4 text-sm text-muted-foreground leading-relaxed">
           <p>
-            SynkNode is engineered so your file contents stay private. We do not sell, index, inspect, or retain files after delivery.
+            SynkNode is engineered so your file contents stay private. We do not sell, index, inspect, or retain uploaded files after delivery.
           </p>
 
-          <h2 className="text-foreground font-bold text-base pt-2">1. Direct P2P Room Transfers</h2>
+          <h2 className="text-foreground font-bold text-base pt-2">1. SRGEC Drop Queue</h2>
           <p>
-            In Direct P2P mode, files stream directly from sender browser to receiver browser over DTLS 1.3-encrypted WebRTC DataChannels. Only lightweight room manifests (room code, filenames, byte sizes, and 24-hour expiry) are stored in PostgreSQL; SDP/ICE signaling travels ephemerally in memory via Realtime Broadcast, and optional encryption keys stay inside the URL <code>#hash</code>.
+            Files sent to SRGEC are held temporarily in encrypted storage only until picked up by an authorized SRGEC receiver, and are permanently removed right upon delivery (or purged automatically within 72 hours).
           </p>
 
-          <h2 className="text-foreground font-bold text-base pt-2">2. Local My Space (On-Device Storage)</h2>
+          <h2 className="text-foreground font-bold text-base pt-2">2. Scan to Document Camera Processing</h2>
           <p>
-            Files stored in <strong>My Space</strong> remain strictly inside your own browser&apos;s IndexedDB on your device. They are never uploaded to SynkNode servers unless you explicitly select and send them to a P2P room or the SRGEC queue.
+            Smart corner detection, edge outlining, perspective cropping, and PDF/DOCX/JPG/PNG packaging execute 100% locally inside your browser. No camera frames ever leave your device unless you choose to submit the final document to SRGEC.
           </p>
 
-          <h2 className="text-foreground font-bold text-base pt-2">3. SRGEC Drop Queue</h2>
+          <h2 className="text-foreground font-bold text-base pt-2">3. Device Usernames &amp; Hidden IP Privacy</h2>
           <p>
-            Files sent through the SRGEC Drop Queue are temporarily held in encrypted storage and automatically deleted immediately upon receiver download (or purged automatically after 72 hours).
+            When you register a unique username, only your handle and device label are saved to organize your SRGEC transfers and prevent collisions. Your IP address is never displayed publicly across profiles, sender headers, or directories.
           </p>
 
-          <h2 className="text-foreground font-bold text-base pt-2">4. Scan to Document Camera Processing</h2>
-          <p>
-            Smart edge detection, corner alignment, perspective cropping, and PDF/DOCX/JPG/PNG generation occur 100% locally in your browser memory. No raw camera frames leave your device unless you submit the resulting document.
-          </p>
-
-          <h2 className="text-foreground font-bold text-base pt-2">5. Device Username, IP &amp; Analytics</h2>
-          <p>
-            When you register a unique device username, your chosen handle, device label, and detected IP address are saved locally and in the device registry solely to prevent username collisions and organize active queues. We also log anonymized transfer metadata and visit counts for platform reliability.
-          </p>
-
-          <h2 className="text-foreground font-bold text-base pt-2">6. Contact</h2>
+          <h2 className="text-foreground font-bold text-base pt-2">4. Contact</h2>
           <p>
             Questions or data removal inquiries? Reach us at{" "}
             <a className="text-[#2563EB] hover:underline font-medium" href="mailto:skavtech.in@gmail.com">

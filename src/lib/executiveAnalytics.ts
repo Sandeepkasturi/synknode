@@ -898,7 +898,9 @@ export function computeExecutiveMetrics(input: ComputeExecutiveInput): Executive
   });
 
   // Capacity & Guardrails
-  const dailySenderQuotaBytes = LIMITS.DEFAULT_DAILY_LIMIT_GB * 1024 ** 3;
+  const dailySenderQuotaBytes = Number.isFinite(LIMITS.DEFAULT_DAILY_LIMIT_GB)
+    ? LIMITS.DEFAULT_DAILY_LIMIT_GB * 1024 ** 3
+    : 0;
   const peakSender24hBytes = Math.max(0, ...sender24hBytes.values());
   const userSpaceUsedBytes = (input.userFiles ?? []).reduce((s, f) => s + Number(f.file_size || 0), 0);
   const avgFileSizeBytes = uploadedFiles > 0 ? Math.round(uploadedBytes / uploadedFiles) : 0;
@@ -962,14 +964,11 @@ export function computeExecutiveMetrics(input: ComputeExecutiveInput): Executive
     },
     {
       id: "quota-compliance",
-      name: "Sender Quota & File Cap Compliance",
-      valueDisplay: `${pct(peakSender24hBytes, dailySenderQuotaBytes).toFixed(2)}% peak 24h · ${(maxObservedFileBytes / (1024 * 1024)).toFixed(1)} MB max`,
-      targetDisplay: `<= 50 GB/24h · <= 100 MB/file`,
-      status:
-        peakSender24hBytes <= dailySenderQuotaBytes && maxObservedFileBytes <= LIMITS.MAX_FILE_SIZE_BYTES
-          ? "healthy"
-          : "watch",
-      detail: `Active 24h peak sender used ${(peakSender24hBytes / (1024 * 1024)).toFixed(1)} MB of 50 GB limit`,
+      name: "SRGEC Queue Throughput & Peak File",
+      valueDisplay: `${(peakSender24hBytes / (1024 * 1024)).toFixed(1)} MB peak 24h · ${(maxObservedFileBytes / (1024 * 1024)).toFixed(1)} MB max`,
+      targetDisplay: "Unlimited files · Unlimited file size",
+      status: "healthy",
+      detail: `Active 24h peak sender uploaded ${(peakSender24hBytes / (1024 * 1024)).toFixed(1)} MB to SRGEC`,
     },
   ];
 
@@ -1013,13 +1012,13 @@ export function computeExecutiveMetrics(input: ComputeExecutiveInput): Executive
       peakSender24hBytes,
       pendingQueueBytes: pendingBytes,
       userSpaceUsedBytes,
-      maxFileSizeBytes: LIMITS.MAX_FILE_SIZE_BYTES,
-      maxBatchSizeBytes: LIMITS.MAX_BATCH_SIZE_BYTES,
+      maxFileSizeBytes: Number.isFinite(LIMITS.MAX_FILE_SIZE_BYTES) ? LIMITS.MAX_FILE_SIZE_BYTES : 0,
+      maxBatchSizeBytes: Number.isFinite(LIMITS.MAX_BATCH_SIZE_BYTES) ? LIMITS.MAX_BATCH_SIZE_BYTES : 0,
       dailySenderQuotaBytes,
       userSpaceQuotaBytes: USER_SPACE_QUOTA_BYTES,
       retentionHours: TRANSFER_RETENTION_HOURS,
-      peakSenderQuotaPct: pct(peakSender24hBytes, dailySenderQuotaBytes),
-      pendingVsBatchCapPct: pct(pendingBytes, LIMITS.MAX_BATCH_SIZE_BYTES),
+      peakSenderQuotaPct: dailySenderQuotaBytes > 0 ? pct(peakSender24hBytes, dailySenderQuotaBytes) : 0,
+      pendingVsBatchCapPct: Number.isFinite(LIMITS.MAX_BATCH_SIZE_BYTES) ? pct(pendingBytes, LIMITS.MAX_BATCH_SIZE_BYTES) : 0,
       avgFileSizeBytes,
       maxObservedFileBytes,
       fileTypeBreakdown,

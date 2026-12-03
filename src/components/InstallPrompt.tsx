@@ -33,7 +33,7 @@ export function InstallPrompt() {
 
   const description =
     platform === "android"
-      ? "Install SynkNode as a full-screen app and receive files directly from Android's Share menu."
+      ? "Install SynkNode as a full-screen app for instant one-tap file transfers to SRGEC."
       : platform === "ios"
         ? "Add SynkNode to your Home Screen for full-screen access."
         : "Install SynkNode directly to your device for instant full-screen transfers.";

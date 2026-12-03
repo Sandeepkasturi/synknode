@@ -126,38 +126,9 @@ export function detectDeviceLabel(): string {
   return standalone ? `${os} · PWA` : `${os} · ${browser}`;
 }
 
-export async function detectDeviceIpAddress(forceRefresh = false): Promise<string> {
-  if (!forceRefresh) {
-    const cached = sessionStorage.getItem(IP_CACHE_KEY);
-    if (cached) return cached;
-  }
-
-  const endpoints = [
-    { url: "https://api64.ipify.org?format=json", pick: (d: Record<string, unknown>) => d.ip },
-    { url: "https://api.ipify.org?format=json", pick: (d: Record<string, unknown>) => d.ip },
-    { url: "https://ipwho.is/", pick: (d: Record<string, unknown>) => d.ip },
-  ];
-
-  for (const ep of endpoints) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2400);
-    try {
-      const res = await fetch(ep.url, { signal: controller.signal });
-      window.clearTimeout(timer);
-      if (!res.ok) continue;
-      const json = (await res.json()) as Record<string, unknown>;
-      const ip = typeof ep.pick(json) === "string" ? String(ep.pick(json)).trim() : "";
-      if (ip) {
-        sessionStorage.setItem(IP_CACHE_KEY, ip);
-        return ip;
-      }
-    } catch {
-      window.clearTimeout(timer);
-    }
-  }
-
-  const stored = readStoredDeviceIdentitySync();
-  return stored?.ipAddress || "Local Network";
+export async function detectDeviceIpAddress(_forceRefresh = false): Promise<string> {
+  // User IP addresses are intentionally hidden from public UI visibility across SynkNode.
+  return "Private (Hidden)";
 }
 
 export function readStoredDeviceIdentitySync(): DeviceIdentity | null {
@@ -354,7 +325,7 @@ export async function registerDeviceIdentity(params: {
     };
   }
 
-  const ipAddress = params.ipAddress || (await detectDeviceIpAddress());
+  const ipAddress = "hidden";
   const deviceLabel = detectDeviceLabel();
   const avatarId = params.avatarId || readStoredDeviceIdentitySync()?.avatarId || "avatar-1";
   const nowIso = new Date().toISOString();
@@ -472,11 +443,11 @@ export async function listRegisteredDevices(limit = 16): Promise<RegisteredDevic
     // Ignore transient telemetry query failures
   }
 
-  // Primary: registered_devices table when migration is deployed
+  // Primary: registered_devices table when migration is deployed (never select/expose IP address publicly)
   try {
     const { data, error } = await supabase
       .from("registered_devices")
-      .select("id, device_id, username, ip_address, avatar_id, device_label, last_seen_at")
+      .select("id, device_id, username, avatar_id, device_label, last_seen_at")
       .order("last_seen_at", { ascending: false })
       .limit(limit);
 
@@ -485,7 +456,7 @@ export async function listRegisteredDevices(limit = 16): Promise<RegisteredDevic
         id: row.id,
         deviceId: row.device_id,
         username: row.username,
-        ipAddress: row.ip_address,
+        ipAddress: null,
         avatarId: row.avatar_id || "avatar-1",
         deviceLabel: row.device_label,
         lastSeenAt: row.last_seen_at,
@@ -536,7 +507,6 @@ export async function listRegisteredDevices(limit = 16): Promise<RegisteredDevic
   }
 }
 
-export function maskIpForDisplay(ip: string | null | undefined): string {
-  if (!ip) return "Local Network";
-  return ip;
+export function maskIpForDisplay(_ip: string | null | undefined): string {
+  return "Private (Hidden)";
 }

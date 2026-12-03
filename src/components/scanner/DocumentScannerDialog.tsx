@@ -26,7 +26,6 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useDeviceIdentity } from "@/context/DeviceContext";
 import { useSenderPeer } from "@/hooks/useSenderPeer";
-import { saveToUserSpace } from "@/lib/userSpace";
 import {
   DEFAULT_GUIDE_QUAD,
   detectDocumentQuad,
@@ -96,7 +95,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
   onOpenChange,
   onAttachFiles,
 }) => {
-  const { deviceId, identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
+  const { identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
   const { sendFiles, transferProgress } = useSenderPeer();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -473,21 +472,8 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
       );
 
       if (mode === "attach" && onAttachFiles) {
-        let savedLocalCount = 0;
-        for (const preparedFile of preparedFiles) {
-          try {
-            await saveToUserSpace(deviceId || cleanSender || "local-device", preparedFile);
-            savedLocalCount++;
-          } catch {
-            // Quota full or IndexedDB unavailable — still allow attaching to send box
-          }
-        }
         onAttachFiles(preparedFiles);
-        toast.success(
-          savedLocalCount > 0
-            ? `Saved ${preparedFiles.map((f) => f.name).join(", ")} to My Space (Local) & added to Send box`
-            : `Prepared ${preparedFiles.map((f) => f.name).join(", ")} and added to Send box`,
-        );
+        toast.success(`Prepared ${preparedFiles.map((f) => f.name).join(", ")} and added to Send box`);
         onOpenChange(false);
         return;
       }

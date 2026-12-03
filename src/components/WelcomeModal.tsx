@@ -1,7 +1,7 @@
 import React from "react";
 import {
-  FolderLock,
-  Radio,
+  Building2,
+  Infinity as InfinityIcon,
   ScanLine,
   ShieldCheck,
   Sparkles,
@@ -18,7 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
 
-export const WELCOME_STORAGE_KEY = "synknode_welcome_seen_v4";
+export const WELCOME_STORAGE_KEY = "synknode_welcome_seen_v5";
 
 interface WelcomeModalProps {
   open: boolean;
@@ -29,34 +29,34 @@ interface WelcomeModalProps {
 
 const HIGHLIGHTS = [
   {
-    icon: Radio,
+    icon: Building2,
+    accent: "text-[#2563EB]",
+    title: "Focused SRGEC Send & Receive Workflow",
+    desc: "One clean workspace built around SRGEC delivery — send files immediately as a registered sender or manage incoming queues as SRGEC staff.",
+  },
+  {
+    icon: InfinityIcon,
     accent: "text-[#10B981]",
-    title: "4-Channel Direct P2P (Up to 5 GB / File)",
-    desc: "Stream 100+ files directly browser-to-browser with direct-to-disk folder saving (showDirectoryPicker), zero server byte storage, and URL #hash E2EE keys.",
+    title: "Unlimited Files & Unlimited Size",
+    desc: "Stage as many files as you need with zero per-file MB or batch GB caps, backed by concurrent multi-file uploads.",
   },
   {
     icon: ScanLine,
     accent: "text-[#2563EB]",
     title: "Smart Scan to Document",
-    desc: "Tap the QR/Scan icon to capture cards, notes, or documents with live edge outlining, corner alignment, multi-slide deck, and export to PDF, DOCX, JPG, or PNG.",
-  },
-  {
-    icon: FolderLock,
-    accent: "text-[#2563EB]",
-    title: "Local My Space (2 GB On-Device)",
-    desc: "Keep private files inside your own browser storage (IndexedDB) with zero cloud uploads until you choose to send them to SRGEC or a P2P room.",
+    desc: "Open the camera scanner to detect paper/card corners accurately, perspective-crop slides, and export directly as PDF, DOCX, JPG, or PNG.",
   },
   {
     icon: UserCheck,
     accent: "text-[#10B981]",
-    title: "Unique Device Handle & Live Radar",
-    desc: "Register your device with a unique username and IP profile, check handle availability in real time, and view live active network peers.",
+    title: "Private Registered Usernames",
+    desc: "Claim a unique sender handle with live availability checks while keeping your network IP address hidden across the platform.",
   },
   {
     icon: ShieldCheck,
     accent: "text-[#F59E0B]",
-    title: "Industrial Precision + Portal Mascots",
-    desc: "Crisp Alabaster & Matte Obsidian modes with high-contrast Electric Blue Send & Magenta Receive cards, plus playful portal loop characters.",
+    title: "Clean Fullscreen PWA & Auto-Cleanup",
+    desc: "Safety checks block dangerous executables automatically, delivered files are cleared immediately, and installs full-screen as a native-style app.",
   },
 ];
 
@@ -80,7 +80,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
       }}
     >
       <DialogContent className="sm:max-w-[540px] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0 overflow-hidden shadow-2xl max-h-[90svh] flex flex-col">
-        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-6 py-5">
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-6 py-5 pr-14">
           <div className="flex items-center gap-3.5">
             <BrandMark />
             <DialogHeader className="text-left space-y-1">
@@ -88,10 +88,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
                 <Sparkles className="h-3 w-3" /> What&apos;s New in SynkNode
               </div>
               <DialogTitle className="text-lg sm:text-xl font-bold text-foreground">
-                Faster P2P Streaming, Smart Scanning &amp; Local Vault
+                Streamlined SRGEC Transfers &amp; Unlimited Uploads
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
-                Here is everything upgraded across SynkNode to keep your transfers fast, organized, and private.
+                Simpler workflows, unlimited upload capacity, smart document scanning, and privacy-first profiles.
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -120,7 +120,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <span className="font-mono text-[11px] text-muted-foreground flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5 text-[#10B981]" />
-            Zero file bytes stored on P2P
+            Instant SRGEC delivery · Auto-cleaned
           </span>
           <div className="flex items-center gap-2 ml-auto">
             {!hasRegisteredDevice && onGetStarted ? (

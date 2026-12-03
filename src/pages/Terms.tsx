@@ -22,19 +22,16 @@ const Terms: React.FC = () => (
 
           <h2 className="text-foreground font-bold text-base pt-2">1. Acceptable Use &amp; Safety</h2>
           <p>
-            You may not transmit malware, unauthorized copyrighted works, or abusive content. SynkNode blocks high-risk executable types in cloud queues and displays safety warning banners for executable/script extensions (such as <code>.exe</code>, <code>.bat</code>, <code>.sh</code>, <code>.apk</code>, and <code>.dmg</code>) in P2P transfers, but senders and receivers remain responsible for files exchanged.
+            You may not transmit malware, unauthorized copyrighted works, or abusive content. SynkNode blocks high-risk executable and script file types automatically before upload.
           </p>
 
-          <h2 className="text-foreground font-bold text-base pt-2">2. Transfer &amp; Storage Limits</h2>
+          <h2 className="text-foreground font-bold text-base pt-2">2. SRGEC Transfer Capacity &amp; Retention</h2>
           <ul className="list-disc pl-5 space-y-1.5">
             <li>
-              <strong>Direct P2P Rooms:</strong> Up to <strong>5.0 GB per file</strong> (<code>5,368,709,120</code> bytes) with unlimited files per queue. Room manifests auto-expire after 24 hours. Transfers over 500 MB require a direct P2P connection (relayed TURN paths are restricted).
+              <strong>Unlimited Uploads:</strong> Send unlimited files with unlimited file sizes directly to SRGEC, subject to device memory and network stability.
             </li>
             <li>
-              <strong>SRGEC Drop Queue:</strong> Up to <strong>100 MB per file</strong>, <strong>5 GB per batch</strong>, and a <strong>50 GB rolling 24-hour allowance</strong> per sender. Undelivered items auto-expire within 72 hours.
-            </li>
-            <li>
-              <strong>Local My Space:</strong> Up to <strong>2.0 GB</strong> stored locally inside your browser&apos;s IndexedDB (subject to your device&apos;s available disk quota).
+              <strong>Automatic Cleanup:</strong> Files are deleted immediately after SRGEC receiver download, and undelivered items expire within 72 hours.
             </li>
           </ul>
 
@@ -45,7 +42,7 @@ const Terms: React.FC = () => (
 
           <h2 className="text-foreground font-bold text-base pt-2">4. Limitation of Liability</h2>
           <p>
-            SynkNode is provided &ldquo;as is&rdquo; without warranties of any kind. SKAV TECH is not liable for data loss (including browser cache clearing of local My Space) or indirect damages arising from use of the service.
+            SynkNode is provided &ldquo;as is&rdquo; without warranties of any kind. SKAV TECH is not liable for interrupted transfers or indirect damages arising from use of the service.
           </p>
 
           <h2 className="text-foreground font-bold text-base pt-2">5. Contact</h2>

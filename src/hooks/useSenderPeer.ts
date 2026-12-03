@@ -4,8 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getFileSecurityIssue } from "@/utils/fileTransfer.utils";
 import { sendTransferEvent, sendFailedTransferEvent } from "@/lib/servicenow";
 import { withRetry, ensureBackendAwake } from "@/lib/keepalive";
-import { LIMITS, validateTransferBatch } from "@/lib/transferLimits";
-import { verifySenderDailyQuota } from "@/lib/quota";
+import { validateTransferBatch } from "@/lib/transferLimits";
 import { HighSpeedUploadQueue, uploadWithProgress, type BatchProgress, type FileUploadProgress } from "@/lib/uploadEngine";
 
 interface TransferProgress {
@@ -52,17 +51,6 @@ export const useSenderPeer = () => {
     try {
       const awake = await ensureBackendAwake();
       if (!awake) throw new Error("Backend is waking up. Please retry in a few seconds.");
-
-      const quota = await verifySenderDailyQuota(
-        name.trim(),
-        validation.totalBytes,
-        LIMITS.DEFAULT_DAILY_LIMIT_GB,
-      );
-      if (!quota.allowed) {
-        throw new Error(
-          `This transfer exceeds your rolling 24-hour allowance. Available: ${(quota.availableBytes / (1024 ** 3)).toFixed(2)} GB.`,
-        );
-      }
 
       const queue = new HighSpeedUploadQueue((items, batch) => {
         const values = [...items.values()];

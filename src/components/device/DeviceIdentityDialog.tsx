@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
-  Globe,
   Laptop,
   Loader2,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   XCircle,
@@ -39,7 +39,6 @@ export const DeviceIdentityDialog: React.FC<DeviceIdentityDialogProps> = ({
   const {
     deviceId,
     identity,
-    ipAddress,
     deviceLabel,
     checkUsername,
     saveDeviceUsername,
@@ -153,7 +152,7 @@ export const DeviceIdentityDialog: React.FC<DeviceIdentityDialogProps> = ({
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 {isFirstTime
-                  ? "Link a unique username and IP profile to keep transfers organized across your devices."
+                  ? "Claim a unique username to organize your SRGEC transfers across sessions."
                   : "Check availability among registered users and switch anytime."}
               </DialogDescription>
             </DialogHeader>
@@ -173,12 +172,12 @@ export const DeviceIdentityDialog: React.FC<DeviceIdentityDialogProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400">
-                <Globe className="h-4 w-4" />
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <p className="text-[10px] text-muted-foreground">IP Address</p>
-                <p className="truncate font-mono text-[11px] font-semibold text-foreground">{ipAddress}</p>
+                <p className="text-[10px] text-muted-foreground">Network Privacy</p>
+                <p className="truncate text-[11px] font-semibold text-foreground">IP Hidden</p>
               </div>
             </div>
           </div>

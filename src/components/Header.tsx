@@ -4,7 +4,6 @@ import {
   Download,
   ListChecks,
   Moon,
-  QrCode,
   ScanLine,
   Send,
   Sparkles,
@@ -174,7 +173,7 @@ export const Header: React.FC = () => {
             aria-label="Scan to Document"
             onClick={openScanner}
           >
-            <QrCode className="h-4 w-4 text-[#2563EB]" />
+            <ScanLine className="h-4 w-4 text-[#2563EB]" />
           </button>
           <button
             type="button"
