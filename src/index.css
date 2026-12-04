@@ -304,7 +304,7 @@
   padding: 20px 16px 68px;
   min-height: calc(100svh - 140px);
 }
-.transfer-workspace { max-width: 1160px; }
+.transfer-workspace { max-width: 800px; }
 
 .workspace-heading { margin-bottom: 20px; }
 .workspace-heading h1 {

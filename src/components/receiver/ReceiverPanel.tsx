@@ -7,12 +7,12 @@ import {
   Copy,
   Lock,
   LogIn,
+  LogOut,
   Power,
   Radio,
   Settings,
   Share2,
   Wifi,
-  WifiOff,
 } from "lucide-react";
 import { useQueue } from "@/context/QueueContext";
 import { toast } from "sonner";
@@ -74,136 +74,195 @@ export const ReceiverPanel: React.FC = () => {
       <LoginDialog open={showLogin} onOpenChange={setShowLogin} />
       <ManageReceiversDialog open={showManageReceivers} onOpenChange={setShowManageReceivers} />
 
-      <div className="flex flex-wrap gap-3 items-center justify-between p-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-        <div className="flex items-center gap-3">
-          {isReceiver ? (
-            <div className="p-2 rounded-lg bg-[#10B981]/15 text-[#10B981]">
-              <Wifi className="h-4 w-4" />
-            </div>
-          ) : (
-            <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
-              {user ? (
-                <WifiOff className="h-4 w-4 text-muted-foreground" />
-              ) : (
-                <Lock className="h-4 w-4 text-muted-foreground" />
+      {!isReceiver ? (
+        /* Uniform Design matching Send (Dropzone) View */
+        <div className="space-y-3.5">
+          {/* Compact 1-Row SRGEC Code & Staff Status Bar (matches Send username strip height) */}
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3.5 h-11 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Building2 className="h-4 w-4 text-[#2563EB] shrink-0" />
+              <span className="text-xs font-medium text-muted-foreground truncate">
+                {user ? `Staff: @${user.username}` : "Receiver Code:"}
+              </span>
+              {!user && (
+                <span className="font-mono text-xs font-bold text-[#2563EB]">SRGEC</span>
               )}
             </div>
-          )}
-          <div>
-            <p className="font-bold text-sm text-foreground flex items-center gap-1.5">
-              <Building2 className="h-3.5 w-3.5 text-[#2563EB]" />
-              {isReceiver ? "SRGEC Receiver Live" : "SRGEC Receiver Inactive"}
+
+            <div className="flex items-center gap-1 shrink-0">
+              {isPrimaryAdmin && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowManageReceivers(true)}
+                  className="h-8 px-2.5 text-xs text-[#2563EB] rounded-lg"
+                >
+                  <Settings className="h-3.5 w-3.5 mr-1" />
+                  Manage
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={copyCode}
+                className="h-8 px-2.5 text-xs text-foreground rounded-lg"
+                title="Copy SRGEC code"
+              >
+                <Copy className="h-3.5 w-3.5 mr-1" />
+                Copy
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={shareCode}
+                className="h-8 px-2.5 text-xs text-foreground rounded-lg hidden sm:inline-flex"
+                title="Share link"
+              >
+                <Share2 className="h-3.5 w-3.5 mr-1" />
+                Share
+              </Button>
+              {user && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => signOut()}
+                  className="h-8 px-2.5 text-xs text-muted-foreground rounded-lg"
+                >
+                  <LogOut className="h-3.5 w-3.5 sm:mr-1" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Center Uniform Framed Staff Login / Room Zone (matches Send Dropzone visual box) */}
+          <div
+            onClick={handleStartReceiver}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleStartReceiver();
+              }
+            }}
+            className="file-dropzone py-9 sm:py-11 transition-all"
+          >
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E11D97]/10 text-[#E11D97]">
+              {user ? <Radio className="h-6 w-6" /> : <Lock className="h-6 w-6" />}
+            </div>
+            <p className="text-sm sm:text-base font-bold text-foreground">
+              {user ? "Start SRGEC Receiver Room" : "SRGEC Staff Login"}
             </p>
-            <p className="font-mono text-xs text-muted-foreground">
-              {isReceiver
-                ? `Room Code: ${receiverCode}`
-                : user
-                  ? "Start SRGEC receiver mode to inspect and download incoming files"
-                  : "Authorized SRGEC staff sign-in required"}
+            <p className="mt-1 text-xs text-muted-foreground">
+              {user
+                ? "Room ready · Activate live queue to preview & deliver files"
+                : "Sign in with authorized staff credentials to receive files"}
             </p>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {isPrimaryAdmin && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowManageReceivers(true)}
-              className="text-xs text-[#2563EB] rounded-lg"
-            >
-              <Settings className="h-3.5 w-3.5 mr-1" />
-              Manage
-            </Button>
-          )}
-
-          {user && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => signOut()}
-              className="text-xs text-muted-foreground rounded-lg"
-            >
-              Sign Out
-            </Button>
-          )}
-
+          {/* Uniform Full-Width Primary CTA (matches Send CTA button) */}
           <Button
-            onClick={isReceiver ? stopReceiver : handleStartReceiver}
-            variant={isReceiver ? "destructive" : "default"}
-            size="sm"
-            className={
-              !isReceiver
-                ? "rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
-                : "rounded-lg"
-            }
+            type="button"
+            onClick={handleStartReceiver}
+            className="w-full h-12 rounded-xl text-sm font-bold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm transition-all"
           >
-            {isReceiver ? (
+            {user ? (
               <>
-                <Power className="h-3.5 w-3.5 mr-1" /> Stop
+                <Radio className="h-4 w-4 mr-2" />
+                Start SRGEC Room
               </>
             ) : (
               <>
-                {user ? <Radio className="h-3.5 w-3.5 mr-1" /> : <LogIn className="h-3.5 w-3.5 mr-1" />}
-                {user ? "Start SRGEC Room" : "Staff Login"}
+                <LogIn className="h-4 w-4 mr-2" />
+                Staff Login to Receive
               </>
             )}
           </Button>
         </div>
-      </div>
+      ) : (
+        /* Live Active Receiver Queue State */
+        <>
+          <div className="flex flex-wrap gap-3 items-center justify-between p-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-[#10B981]/15 text-[#10B981]">
+                <Wifi className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="font-bold text-sm text-foreground flex items-center gap-1.5">
+                  SRGEC Receiver Live
+                </p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  Room Code: {receiverCode}
+                </p>
+              </div>
+            </div>
 
-      <div className="receiver-code-panel">
-        <div>
-          <p className="text-xs text-muted-foreground">SRGEC receiver code</p>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="receiver-code">SRGEC</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={copyCode}
-              aria-label="Copy SRGEC receiver code"
-              title="Copy code"
-              className="rounded-lg"
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button variant="outline" size="sm" onClick={copyCode} className="rounded-lg h-8 text-xs">
+                <Copy className="h-3.5 w-3.5 mr-1" />
+                Copy
+              </Button>
+              <Button variant="outline" size="sm" onClick={shareCode} className="rounded-lg h-8 text-xs">
+                <Share2 className="h-3.5 w-3.5 mr-1" />
+                Share
+              </Button>
+              {isPrimaryAdmin && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowManageReceivers(true)}
+                  className="text-xs text-[#2563EB] rounded-lg h-8"
+                >
+                  <Settings className="h-3.5 w-3.5 mr-1" />
+                  Manage
+                </Button>
+              )}
+              {user && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => signOut()}
+                  className="text-xs text-muted-foreground rounded-lg h-8"
+                >
+                  Sign Out
+                </Button>
+              )}
+              <Button
+                onClick={stopReceiver}
+                variant="destructive"
+                size="sm"
+                className="rounded-lg h-8 text-xs"
+              >
+                <Power className="h-3.5 w-3.5 mr-1" /> Stop
+              </Button>
+            </div>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            All senders deliver directly to SRGEC.
-          </p>
-        </div>
-        <div className="receiver-code-actions">
-          <Button variant="outline" size="sm" onClick={copyCode} className="rounded-lg">
-            <Copy className="h-3.5 w-3.5 mr-1.5" />
-            Copy code
-          </Button>
-          <Button variant="outline" size="sm" onClick={shareCode} className="rounded-lg">
-            <Share2 className="h-3.5 w-3.5 mr-1.5" />
-            Share
-          </Button>
-        </div>
-      </div>
 
-      {isReceiver && (
-        <div className="receiver-stats">
-          <div>
-            <strong>{queue.reduce((s, e) => s + e.files.length, 0)}</strong>
-            <p>Incoming files</p>
+          <div className="receiver-stats">
+            <div>
+              <strong>{queue.reduce((s, e) => s + e.files.length, 0)}</strong>
+              <p>Incoming files</p>
+            </div>
+            <div>
+              <strong>{queue.length}</strong>
+              <p>Senders</p>
+            </div>
+            <div>
+              <strong>{formatSize(bytes)}</strong>
+              <p>Total size</p>
+            </div>
           </div>
-          <div>
-            <strong>{queue.length}</strong>
-            <p>Senders</p>
+
+          <div className="border-t border-[var(--border-hairline)] pt-4">
+            <LiveQueue />
           </div>
-          <div>
-            <strong>{formatSize(bytes)}</strong>
-            <p>Total size</p>
-          </div>
-        </div>
+        </>
       )}
-
-      <div className="border-t border-[var(--border-hairline)] pt-4">
-        <LiveQueue />
-      </div>
     </div>
   );
 };
