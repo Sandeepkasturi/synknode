@@ -14,6 +14,13 @@ export interface DetectionResult {
   detected: boolean;
 }
 
+export interface VideoCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
 export const DEFAULT_GUIDE_QUAD: Quad = [
   { x: 0.14, y: 0.14 },
   { x: 0.86, y: 0.14 },
@@ -23,17 +30,41 @@ export const DEFAULT_GUIDE_QUAD: Quad = [
 
 const clamp01 = (v: number) => Math.max(0.01, Math.min(0.99, v));
 
+/**
+ * Computes exact source crop rectangle matching CSS `object-cover` between
+ * a raw video stream and its rendered container so corner overlays match visually 1:1.
+ */
+export function computeVisibleVideoCrop(
+  videoWidth: number,
+  videoHeight: number,
+  viewWidth: number,
+  viewHeight: number,
+): VideoCropRect {
+  if (videoWidth <= 0 || videoHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) {
+    return { sx: 0, sy: 0, sw: Math.max(1, videoWidth), sh: Math.max(1, videoHeight) };
+  }
+  const videoRatio = videoWidth / videoHeight;
+  const viewRatio = viewWidth / viewHeight;
+  if (Math.abs(videoRatio - viewRatio) < 0.005) {
+    return { sx: 0, sy: 0, sw: videoWidth, sh: videoHeight };
+  }
+  if (videoRatio > viewRatio) {
+    const sw = videoHeight * viewRatio;
+    return { sx: (videoWidth - sw) * 0.5, sy: 0, sw, sh: videoHeight };
+  }
+  const sh = videoWidth / viewRatio;
+  return { sx: 0, sy: (videoHeight - sh) * 0.5, sw: videoWidth, sh };
+}
+
 export function orderQuadPoints(points: Point[]): Quad {
   if (points.length !== 4) return DEFAULT_GUIDE_QUAD;
   const cx = points.reduce((s, p) => s + p.x, 0) / 4;
   const cy = points.reduce((s, p) => s + p.y, 0) / 4;
 
-  // Sort clockwise around centroid
   const sorted = [...points].sort(
     (a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx),
   );
 
-  // Rotate array so top-left (minimum x + y) is index 0
   let tlIdx = 0;
   let minSum = Infinity;
   sorted.forEach((p, idx) => {
@@ -128,7 +159,6 @@ function reduceHullToQuad(hull: Point[]): Quad | null {
   if (hull.length < 4) return null;
   if (hull.length === 4) return orderQuadPoints(hull);
 
-  // Greedy vertex removal minimizing lost polygon area until 4 corners remain
   const work = [...hull];
   while (work.length > 4) {
     let minAreaLoss = Infinity;
@@ -159,23 +189,25 @@ function intersectLines(a1: Point, a2: Point, b1: Point, b2: Point): Point | nul
   const t = ((b1.x - a1.x) * dby - (b1.y - a1.y) * dbx) / denom;
   const x = a1.x + t * dax;
   const y = a1.y + t * day;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < -0.1 || x > 1.1 || y < -0.1 || y > 1.1) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < -0.12 || x > 1.12 || y < -0.12 || y > 1.12) {
     return null;
   }
   return { x: clamp01(x), y: clamp01(y) };
 }
 
-function fitLineLeastSquares(pts: Point[]): [Point, Point] | null {
+function fitWeightedLine(pts: Array<{ x: number; y: number; weight: number }>): [Point, Point] | null {
   if (pts.length < 3) return null;
-  const n = pts.length;
+  let wSum = 0;
   let mx = 0;
   let my = 0;
   for (const p of pts) {
-    mx += p.x;
-    my += p.y;
+    wSum += p.weight;
+    mx += p.x * p.weight;
+    my += p.y * p.weight;
   }
-  mx /= n;
-  my /= n;
+  if (wSum <= 0) return null;
+  mx /= wSum;
+  my /= wSum;
 
   let sxx = 0;
   let syy = 0;
@@ -183,12 +215,11 @@ function fitLineLeastSquares(pts: Point[]): [Point, Point] | null {
   for (const p of pts) {
     const dx = p.x - mx;
     const dy = p.y - my;
-    sxx += dx * dx;
-    syy += dy * dy;
-    sxy += dx * dy;
+    sxx += p.weight * dx * dx;
+    syy += p.weight * dy * dy;
+    sxy += p.weight * dx * dy;
   }
 
-  // Principal eigenvector of covariance matrix
   const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
   const vx = Math.cos(theta);
   const vy = Math.sin(theta);
@@ -196,6 +227,11 @@ function fitLineLeastSquares(pts: Point[]): [Point, Point] | null {
     { x: mx - vx, y: my - vy },
     { x: mx + vx, y: my + vy },
   ];
+}
+
+function fitLineLeastSquares(pts: Point[]): [Point, Point] | null {
+  if (pts.length < 3) return null;
+  return fitWeightedLine(pts.map((p) => ({ x: p.x, y: p.y, weight: 1 })));
 }
 
 function rdpDistanceToSegment(p: Point, a: Point, b: Point): number {
@@ -232,15 +268,14 @@ function approxClosedPolygonQuad(hull: Point[]): Quad | null {
   if (hull.length < 4) return null;
   if (hull.length === 4) return orderQuadPoints(hull);
 
-  // Rotate hull to farthest pair end as seam for closed-ring RDP
   let minXIdx = 0;
   for (let i = 1; i < hull.length; i++) {
     if (hull[i].x < hull[minXIdx].x) minXIdx = i;
   }
   const rotated = [...hull.slice(minXIdx), ...hull.slice(0, minXIdx), hull[minXIdx]];
-  for (const eps of [0.022, 0.032, 0.045, 0.06, 0.08]) {
+  for (const eps of [0.02, 0.03, 0.044, 0.06, 0.082]) {
     const simplified = rdpOpen(rotated, eps);
-    simplified.pop(); // Remove duplicated seam point
+    simplified.pop();
     if (simplified.length === 4) {
       return orderQuadPoints(simplified);
     }
@@ -253,6 +288,7 @@ interface OrientedEdgePoint {
   y: number;
   mag: number;
   thetaDeg: number; // [0, 180) gradient normal orientation
+  boundaryJump: number; // Exterior-to-interior contrast across normal
 }
 
 interface HoughLine {
@@ -263,20 +299,45 @@ interface HoughLine {
   p2: Point;
 }
 
-function extractHoughQuad(
-  edges: OrientedEdgePoint[],
-): Quad[] {
+const angleDiffDeg = (a: number, b: number) => {
+  const d = Math.abs(a - b) % 180;
+  return Math.min(d, 180 - d);
+};
+
+function refitHoughLine(line: HoughLine, edges: OrientedEdgePoint[]): HoughLine {
+  const c = Math.cos(line.thetaRad);
+  const s = Math.sin(line.thetaRad);
+  const baseDeg = (line.thetaRad * 180) / Math.PI;
+  const inliers: Array<{ x: number; y: number; weight: number }> = [];
+
+  for (const e of edges) {
+    if (angleDiffDeg(e.thetaDeg, baseDeg) > 12) continue;
+    const rho = (e.x - 0.5) * c + (e.y - 0.5) * s;
+    if (Math.abs(rho - line.rho) <= 0.024) {
+      inliers.push({ x: e.x, y: e.y, weight: e.mag * (0.45 + 0.55 * e.boundaryJump) });
+    }
+  }
+
+  const fitted = fitWeightedLine(inliers);
+  if (!fitted) return line;
+  return {
+    ...line,
+    p1: fitted[0],
+    p2: fitted[1],
+  };
+}
+
+function extractHoughQuads(edges: OrientedEdgePoint[]): Quad[] {
   if (edges.length < 24) return [];
 
-  // Orientation histogram (3-degree bins across 0..180)
+  // Orientation histogram weighted by gradient + outer contrast jump so text lines lose out to outer borders
   const ANGLE_BINS = 60;
   const angleHist = new Float32Array(ANGLE_BINS);
   for (const e of edges) {
     const bin = Math.floor(e.thetaDeg / 3) % ANGLE_BINS;
-    angleHist[bin] += e.mag;
+    angleHist[bin] += e.mag * (0.35 + 0.65 * e.boundaryJump);
   }
 
-  // Smooth circular orientation histogram with [1, 2, 1]
   const smoothHist = new Float32Array(ANGLE_BINS);
   for (let b = 0; b < ANGLE_BINS; b++) {
     const prev = (b + ANGLE_BINS - 1) % ANGLE_BINS;
@@ -284,37 +345,28 @@ function extractHoughQuad(
     smoothHist[b] = angleHist[prev] + 2 * angleHist[b] + angleHist[next];
   }
 
-  let bestBinA = 0;
-  for (let b = 1; b < ANGLE_BINS; b++) {
-    if (smoothHist[b] > smoothHist[bestBinA]) bestBinA = b;
-  }
-
-  // Secondary family roughly orthogonal (~90 deg +/- 30 deg -> 20..40 bins away)
-  let bestBinB = (bestBinA + 30) % ANGLE_BINS;
-  let bestBScore = -1;
-  for (let offset = 18; offset <= 42; offset++) {
-    const b = (bestBinA + offset) % ANGLE_BINS;
-    if (smoothHist[b] > bestBScore) {
-      bestBScore = smoothHist[b];
-      bestBinB = b;
+  // Pick top 2 distinct primary angle peaks (spaced at least 25 deg apart)
+  const peakBins: number[] = [];
+  const binOrder = Array.from({ length: ANGLE_BINS }, (_, i) => i).sort(
+    (a, b) => smoothHist[b] - smoothHist[a],
+  );
+  for (const b of binOrder) {
+    const ang = b * 3;
+    if (!peakBins.some((pb) => angleDiffDeg(pb * 3, ang) < 24)) {
+      peakBins.push(b);
+      if (peakBins.length >= 2) break;
     }
   }
 
-  const angleDiffDeg = (a: number, b: number) => {
-    const d = Math.abs(a - b) % 180;
-    return Math.min(d, 180 - d);
-  };
+  const findPairsForAngleFamily = (centerAngleDeg: number): Array<[HoughLine, HoughLine]> => {
+    const familyEdges = edges.filter((e) => angleDiffDeg(e.thetaDeg, centerAngleDeg) <= 15);
+    if (familyEdges.length < 10) return [];
 
-  const findPairForAngleFamily = (centerAngleDeg: number): [HoughLine, HoughLine] | null => {
-    const familyEdges = edges.filter((e) => angleDiffDeg(e.thetaDeg, centerAngleDeg) <= 14);
-    if (familyEdges.length < 10) return null;
-
-    // Accumulate (angle +/- 9deg step 3deg, quantized rho step 0.02)
     const lines: HoughLine[] = [];
-    const offsets = [-9, -6, -3, 0, 3, 6, 9];
-    const RHO_STEP = 0.018;
+    const offsets = [-12, -9, -6, -3, 0, 3, 6, 9, 12];
+    const RHO_STEP = 0.016;
     const RHO_MIN = -0.8;
-    const RHO_BINS = 145;
+    const RHO_BINS = 160;
 
     for (const off of offsets) {
       const angDeg = (centerAngleDeg + off + 180) % 180;
@@ -324,14 +376,14 @@ function extractHoughQuad(
       const bins = new Float32Array(RHO_BINS);
 
       for (const e of familyEdges) {
-        if (angleDiffDeg(e.thetaDeg, angDeg) > 9) continue;
-        // Center frame around (0.5, 0.5) so rho separates cleanly symmetrically
+        if (angleDiffDeg(e.thetaDeg, angDeg) > 10) continue;
         const rho = (e.x - 0.5) * c + (e.y - 0.5) * s;
         const rIdx = Math.round((rho - RHO_MIN) / RHO_STEP);
         if (rIdx >= 1 && rIdx < RHO_BINS - 1) {
-          bins[rIdx] += e.mag;
-          bins[rIdx - 1] += e.mag * 0.45;
-          bins[rIdx + 1] += e.mag * 0.45;
+          const wScore = e.mag * (0.35 + 0.65 * e.boundaryJump);
+          bins[rIdx] += wScore;
+          bins[rIdx - 1] += wScore * 0.45;
+          bins[rIdx + 1] += wScore * 0.45;
         }
       }
 
@@ -339,7 +391,6 @@ function extractHoughQuad(
         const sc = bins[r];
         if (sc <= 0) continue;
         const rho = RHO_MIN + r * RHO_STEP;
-        // Convert (x - 0.5)*c + (y - 0.5)*s = rho into two points
         const bx = 0.5 + rho * c;
         const by = 0.5 + rho * s;
         const tx = -s;
@@ -354,54 +405,79 @@ function extractHoughQuad(
       }
     }
 
-    if (lines.length < 2) return null;
+    if (lines.length < 2) return [];
     lines.sort((a, b) => b.score - a.score);
 
-    // Pick top line on negative/first side and top well-separated parallel line on opposite side
     const topPeaks: HoughLine[] = [];
     for (const l of lines) {
       const tooClose = topPeaks.some(
-        (existing) => Math.abs(existing.rho - l.rho) < 0.14 && angleDiffDeg((existing.thetaRad * 180) / Math.PI, (l.thetaRad * 180) / Math.PI) < 12,
+        (existing) =>
+          Math.abs(existing.rho - l.rho) < 0.13 &&
+          angleDiffDeg((existing.thetaRad * 180) / Math.PI, (l.thetaRad * 180) / Math.PI) < 12,
       );
       if (!tooClose) {
         topPeaks.push(l);
-        if (topPeaks.length >= 6) break;
+        if (topPeaks.length >= 7) break;
       }
     }
 
-    let bestPair: [HoughLine, HoughLine] | null = null;
-    let bestPairScore = 0;
+    const pairs: Array<{ pair: [HoughLine, HoughLine]; score: number }> = [];
     for (let i = 0; i < topPeaks.length; i++) {
       for (let j = i + 1; j < topPeaks.length; j++) {
         const a = topPeaks[i];
         const b = topPeaks[j];
-        if (angleDiffDeg((a.thetaRad * 180) / Math.PI, (b.thetaRad * 180) / Math.PI) > 16) continue;
+        if (angleDiffDeg((a.thetaRad * 180) / Math.PI, (b.thetaRad * 180) / Math.PI) > 18) continue;
         const sep = Math.abs(a.rho - b.rho);
         if (sep < 0.16) continue;
-        // Favor pairs flanking center reasonably + strong edge votes
-        const sc = (a.score + b.score) * (sep > 0.25 ? 1.15 : 0.95);
-        if (sc > bestPairScore) {
-          bestPairScore = sc;
-          bestPair = [a, b];
+        // Prefer opposite-side pairs spanning around the center
+        const flanksCenter = a.rho * b.rho <= 0.04;
+        const mult = (flanksCenter ? 1.2 : 0.95) * (sep > 0.28 ? 1.15 : 0.95);
+        pairs.push({
+          pair: [refitHoughLine(a, edges), refitHoughLine(b, edges)],
+          score: (a.score + b.score) * mult,
+        });
+      }
+    }
+    pairs.sort((x, y) => y.score - x.score);
+    return pairs.slice(0, 2).map((p) => p.pair);
+  };
+
+  const results: Quad[] = [];
+  for (const binA of peakBins) {
+    let bestBinB = (binA + 30) % ANGLE_BINS;
+    let bestBScore = -1;
+    for (let offset = 18; offset <= 42; offset++) {
+      const b = (binA + offset) % ANGLE_BINS;
+      if (smoothHist[b] > bestBScore) {
+        bestBScore = smoothHist[b];
+        bestBinB = b;
+      }
+    }
+
+    const pairsA = findPairsForAngleFamily(binA * 3 + 1.5);
+    const pairsB = findPairsForAngleFamily(bestBinB * 3 + 1.5);
+    for (const pa of pairsA) {
+      for (const pb of pairsB) {
+        const corners: Point[] = [];
+        let valid = true;
+        for (const la of pa) {
+          for (const lb of pb) {
+            const pt = intersectLines(la.p1, la.p2, lb.p1, lb.p2);
+            if (!pt) {
+              valid = false;
+              break;
+            }
+            corners.push(pt);
+          }
+          if (!valid) break;
+        }
+        if (valid && corners.length === 4) {
+          results.push(orderQuadPoints(corners));
         }
       }
     }
-    return bestPair;
-  };
-
-  const pairA = findPairForAngleFamily(bestBinA * 3 + 1.5);
-  const pairB = findPairForAngleFamily(bestBinB * 3 + 1.5);
-  if (!pairA || !pairB) return [];
-
-  const corners: Point[] = [];
-  for (const la of pairA) {
-    for (const lb of pairB) {
-      const pt = intersectLines(la.p1, la.p2, lb.p1, lb.p2);
-      if (!pt) return [];
-      corners.push(pt);
-    }
   }
-  return corners.length === 4 ? [orderQuadPoints(corners)] : [];
+  return results;
 }
 
 function scoreQuad(
@@ -429,11 +505,10 @@ function scoreQuad(
     const ex = b.x - a.x;
     const ey = b.y - a.y;
     const eLen = Math.hypot(ex, ey) || 1;
-    // Unit normal vector perpendicular to side in image coords
     const nxUnit = -ey / eLen;
     const nyUnit = ex / eLen;
-    const ux = nxUnit * 3;
-    const uy = nyUnit * 3;
+    const ux = nxUnit * 3.5;
+    const uy = nyUnit * 3.5;
 
     for (let s = 1; s < steps; s++) {
       const t = s / steps;
@@ -455,13 +530,13 @@ function scoreQuad(
         }
       }
       if (bestAligned >= 22) strongEdgeRatio++;
-      alignedGradSum += Math.min(1, bestAligned / 160);
+      alignedGradSum += Math.min(1, bestAligned / 155);
 
       const ix = Math.max(0, Math.min(w - 1, Math.round(px - ux)));
       const iy = Math.max(0, Math.min(h - 1, Math.round(py - uy)));
       const ox = Math.max(0, Math.min(w - 1, Math.round(px + ux)));
       const oy = Math.max(0, Math.min(h - 1, Math.round(py + uy)));
-      contrastJump += Math.min(1, Math.abs(contrast[iy * w + ix] - contrast[oy * w + ox]) / 80);
+      contrastJump += Math.min(1, Math.abs(contrast[iy * w + ix] - contrast[oy * w + ox]) / 68);
       sampleCount++;
     }
   }
@@ -471,15 +546,60 @@ function scoreQuad(
   const boundaryScore = contrastJump / sampleCount;
   const consistency = strongEdgeRatio / sampleCount;
   const areaBonus = area > 0.14 && area < 0.86 ? 0.12 : 0.04;
-  return edgeScore * 0.45 + boundaryScore * 0.25 + consistency * 0.3 + areaBonus;
+  return edgeScore * 0.4 + boundaryScore * 0.35 + consistency * 0.25 + areaBonus;
+}
+
+/** Local micro-refinement: nudges each corner slightly inward/outward toward strongest edge gradient. */
+function refineQuadCorners(
+  q: Quad,
+  grad: Float32Array,
+  contrast: Float32Array,
+  gxArr: Float32Array,
+  gyArr: Float32Array,
+  w: number,
+  h: number,
+): Quad {
+  let current: Quad = [{ ...q[0] }, { ...q[1] }, { ...q[2] }, { ...q[3] }];
+  let bestScore = scoreQuad(current, grad, gxArr, gyArr, contrast, w, h);
+
+  const offsets = [-0.012, -0.006, 0.006, 0.012];
+  for (let cIdx = 0; cIdx < 4; cIdx++) {
+    for (const dx of offsets) {
+      for (const dy of offsets) {
+        const trial: Quad = [
+          { ...current[0] },
+          { ...current[1] },
+          { ...current[2] },
+          { ...current[3] },
+        ];
+        trial[cIdx] = {
+          x: clamp01(current[cIdx].x + dx),
+          y: clamp01(current[cIdx].y + dy),
+        };
+        const sc = scoreQuad(trial, grad, gxArr, gyArr, contrast, w, h);
+        if (sc > bestScore + 0.004) {
+          bestScore = sc;
+          current = trial;
+        }
+      }
+    }
+  }
+  return current;
+}
+
+function medianChannel(values: number[]): number {
+  if (values.length === 0) return 0;
+  const copy = [...values].sort((a, b) => a - b);
+  return copy[Math.floor(copy.length / 2)];
 }
 
 /**
  * Multi-strategy document/card corner & border detector:
- * - Gaussian smoothing + Sobel + Non-Maximum Suppression edge thinning
- * - Strategy A: Central adaptive foreground component + Convex Hull + Ramer-Douglas-Peucker
- * - Strategy B: Orientation-voted Hough line intersections (immune to desk clutter/partial occlusion)
- * - Strategy C: Directional boundary ray-fit fallback
+ * - Trimmed median perimeter background reference (immune to laptops/plants at edge)
+ * - Multi-channel chromatic + luminance Sobel + Non-Maximum Suppression edge thinning
+ * - Morphological gap closing on central foreground region + Convex Hull + RDP
+ * - Multi-pair Orientation- & Contrast-Jump-Weighted Hough line intersection + LS refit + corner snap
+ * - Directional gradient ray-fit fallback
  */
 export function detectDocumentQuad(imageData: ImageData): DetectionResult {
   const { width: w, height: h, data } = imageData;
@@ -488,6 +608,9 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
   }
 
   const total = w * h;
+  const rArr = new Float32Array(total);
+  const gArr = new Float32Array(total);
+  const bArr = new Float32Array(total);
   const lum = new Float32Array(total);
   const smoothed = new Float32Array(total);
   const gxArr = new Float32Array(total);
@@ -495,11 +618,10 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
   const grad = new Float32Array(total);
   const contrast = new Float32Array(total);
 
-  // Sample outer frame border ring for background reference
-  let bgR = 0;
-  let bgG = 0;
-  let bgB = 0;
-  let bgCount = 0;
+  // Sample outer frame border ring using median per channel so partial edge clutter won't skew desk color
+  const borderR: number[] = [];
+  const borderG: number[] = [];
+  const borderB: number[] = [];
   const marginX = Math.max(2, Math.floor(w * 0.05));
   const marginY = Math.max(2, Math.floor(h * 0.05));
 
@@ -510,27 +632,28 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
       const r = data[p];
       const g = data[p + 1];
       const b = data[p + 2];
+      rArr[idx] = r;
+      gArr[idx] = g;
+      bArr[idx] = b;
       lum[idx] = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (x < marginX || x >= w - marginX || y < marginY || y >= h - marginY) {
-        bgR += r;
-        bgG += g;
-        bgB += b;
-        bgCount++;
+      if ((x < marginX || x >= w - marginX || y < marginY || y >= h - marginY) && idx % 2 === 0) {
+        borderR.push(r);
+        borderG.push(g);
+        borderB.push(b);
       }
     }
   }
 
-  bgR /= Math.max(1, bgCount);
-  bgG /= Math.max(1, bgCount);
-  bgB /= Math.max(1, bgCount);
+  const bgR = medianChannel(borderR);
+  const bgG = medianChannel(borderG);
+  const bgB = medianChannel(borderB);
 
   for (let idx = 0; idx < total; idx++) {
-    const p = idx * 4;
     contrast[idx] =
-      (Math.abs(data[p] - bgR) + Math.abs(data[p + 1] - bgG) + Math.abs(data[p + 2] - bgB)) / 3;
+      (Math.abs(rArr[idx] - bgR) + Math.abs(gArr[idx] - bgG) + Math.abs(bArr[idx] - bgB)) / 3;
   }
 
-  // Gaussian 3x3 smoothing + horizontal/vertical pass to suppress desk grain
+  // Gaussian 3x3 smoothing to suppress table grain while keeping page edges sharp
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
@@ -541,38 +664,46 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
     }
   }
 
-  // Sobel gradients
+  // Multi-channel chromatic + luminance Sobel gradient
   let maxGrad = 0;
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
-      const gx =
+      const gxL =
         -smoothed[i - w - 1] + smoothed[i - w + 1] +
         -2 * smoothed[i - 1] + 2 * smoothed[i + 1] +
         -smoothed[i + w - 1] + smoothed[i + w + 1];
-      const gy =
+      const gyL =
         -smoothed[i - w - 1] - 2 * smoothed[i - w] - smoothed[i - w + 1] +
         smoothed[i + w - 1] + 2 * smoothed[i + w] + smoothed[i + w + 1];
-      const g = Math.hypot(gx, gy);
-      gxArr[i] = gx;
-      gyArr[i] = gy;
+
+      const gxR = -rArr[i - w - 1] + rArr[i - w + 1] - 2 * rArr[i - 1] + 2 * rArr[i + 1] - rArr[i + w - 1] + rArr[i + w + 1];
+      const gyR = -rArr[i - w - 1] - 2 * rArr[i - w] - rArr[i - w + 1] + rArr[i + w - 1] + 2 * rArr[i + w] + rArr[i + w + 1];
+      const gxB = -bArr[i - w - 1] + bArr[i - w + 1] - 2 * bArr[i - 1] + 2 * bArr[i + 1] - bArr[i + w - 1] + bArr[i + w + 1];
+      const gyB = -bArr[i - w - 1] - 2 * bArr[i - w] - bArr[i - w + 1] + bArr[i + w - 1] + 2 * bArr[i + w] + bArr[i + w + 1];
+
+      const magL = Math.hypot(gxL, gyL);
+      const magC = Math.max(Math.hypot(gxR, gyR), Math.hypot(gxB, gyB));
+      const g = Math.max(magL, magC * 0.72);
+
+      gxArr[i] = magL >= magC * 0.72 ? gxL : gxR;
+      gyArr[i] = magL >= magC * 0.72 ? gyL : gyR;
       grad[i] = g;
       if (g > maxGrad) maxGrad = g;
     }
   }
 
-  // Non-Maximum Suppression -> thin sharp edge points for Hough line detection
+  // Non-Maximum Suppression + Exterior-Contrast Jump tagging
   const edgePts: OrientedEdgePoint[] = [];
-  const nmsThresh = Math.max(22, maxGrad * 0.18);
-  for (let y = 2; y < h - 2; y++) {
-    for (let x = 2; x < w - 2; x++) {
+  const nmsThresh = Math.max(20, maxGrad * 0.16);
+  for (let y = 3; y < h - 3; y++) {
+    for (let x = 3; x < w - 3; x++) {
       const i = y * w + x;
       const g = grad[i];
       if (g < nmsThresh) continue;
       let angle = (Math.atan2(gyArr[i], gxArr[i]) * 180) / Math.PI;
       if (angle < 0) angle += 180;
 
-      // Quantize direction to 0, 45, 90, 135 for NMS check
       let g1 = 0;
       let g2 = 0;
       if (angle < 22.5 || angle >= 157.5) {
@@ -590,11 +721,20 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
       }
 
       if (g >= g1 && g >= g2) {
+        const nx = (gxArr[i] / (Math.hypot(gxArr[i], gyArr[i]) || 1)) * 3;
+        const ny = (gyArr[i] / (Math.hypot(gxArr[i], gyArr[i]) || 1)) * 3;
+        const px1 = Math.max(0, Math.min(w - 1, Math.round(x + nx)));
+        const py1 = Math.max(0, Math.min(h - 1, Math.round(y + ny)));
+        const px2 = Math.max(0, Math.min(w - 1, Math.round(x - nx)));
+        const py2 = Math.max(0, Math.min(h - 1, Math.round(y - ny)));
+        const jump = Math.min(1, Math.abs(contrast[py1 * w + px1] - contrast[py2 * w + px2]) / 68);
+
         edgePts.push({
           x: x / (w - 1),
           y: y / (h - 1),
           mag: g,
           thetaDeg: angle >= 180 ? angle - 180 : angle,
+          boundaryJump: jump,
         });
       }
     }
@@ -602,25 +742,48 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
 
   const candidates: Quad[] = [];
 
-  // Strategy B (Run first/alongside): Hough Orientation-Voted Parallel Line Pair Quad
-  candidates.push(...extractHoughQuad(edgePts));
+  // Strategy B: Multi-pair Contrast-Weighted Hough Lines + Sub-pixel Refit
+  candidates.push(...extractHoughQuads(edgePts));
 
-  // Strategy A: Central adaptive contrast foreground blob -> convex hull -> RDP 4-corner polygon
+  // Strategy A: Morphologically Closed Central Foreground Blob -> Convex Hull -> RDP
   let meanContrast = 0;
   for (let i = 0; i < total; i++) meanContrast += contrast[i];
   meanContrast /= total;
-  const fgThresh = Math.max(16, Math.min(70, meanContrast * 1.1));
+  const fgThresh = Math.max(15, Math.min(72, meanContrast * 1.05));
 
-  const visited = new Uint8Array(total);
+  const rawMask = new Uint8Array(total);
+  for (let y = 2; y < h - 2; y++) {
+    for (let x = 2; x < w - 2; x++) {
+      const idx = y * w + x;
+      if (contrast[idx] >= fgThresh) rawMask[idx] = 1;
+    }
+  }
+
+  // Light 3x3 morphological closing (dilate into gap if >= 5 foreground neighbors) to bridge subtle shadow glares
   const fgMask = new Uint8Array(total);
   for (let y = 2; y < h - 2; y++) {
     for (let x = 2; x < w - 2; x++) {
       const idx = y * w + x;
-      if (contrast[idx] >= fgThresh) fgMask[idx] = 1;
+      if (rawMask[idx]) {
+        fgMask[idx] = 1;
+      } else {
+        const nbCount =
+          rawMask[idx - 1] +
+          rawMask[idx + 1] +
+          rawMask[idx - w] +
+          rawMask[idx + w] +
+          rawMask[idx - w - 1] +
+          rawMask[idx - w + 1] +
+          rawMask[idx + w - 1] +
+          rawMask[idx + w + 1];
+        if (nbCount >= 5) fgMask[idx] = 1;
+      }
     }
   }
 
+  const visited = new Uint8Array(total);
   let bestComponent: number[] = [];
+  let bestCompWeight = 0;
   const queue = new Int32Array(total);
 
   for (let y = 2; y < h - 2; y++) {
@@ -633,12 +796,16 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
       queue[tail++] = start;
       visited[start] = 1;
       const comp: number[] = [];
+      let sumX = 0;
+      let sumY = 0;
 
       while (head < tail) {
         const cur = queue[head++];
         comp.push(cur);
         const cx = cur % w;
         const cy = (cur - cx) / w;
+        sumX += cx;
+        sumY += cy;
 
         const neighbors = [
           cx > 1 ? cur - 1 : -1,
@@ -654,13 +821,21 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
         }
       }
 
-      if (comp.length > bestComponent.length) {
-        bestComponent = comp;
+      if (comp.length > total * 0.06 && comp.length < total * 0.94) {
+        const meanX = sumX / comp.length / (w - 1);
+        const meanY = sumY / comp.length / (h - 1);
+        const centerDist = Math.hypot(meanX - 0.5, meanY - 0.5);
+        const centrality = Math.max(0.45, 1.25 - centerDist);
+        const weight = comp.length * centrality;
+        if (weight > bestCompWeight) {
+          bestCompWeight = weight;
+          bestComponent = comp;
+        }
       }
     }
   }
 
-  if (bestComponent.length > total * 0.08 && bestComponent.length < total * 0.94) {
+  if (bestComponent.length > 0) {
     const boundaryPts: Point[] = [];
     for (const idx of bestComponent) {
       const cx = idx % w;
@@ -677,7 +852,7 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
   }
 
   // Strategy C: Directional gradient ray-hits fallback
-  const edgeThresh = Math.max(24, maxGrad * 0.22);
+  const edgeThresh = Math.max(22, maxGrad * 0.22);
   const topHits: Point[] = [];
   const bottomHits: Point[] = [];
   const leftHits: Point[] = [];
@@ -743,10 +918,12 @@ export function detectDocumentQuad(imageData: ImageData): DetectionResult {
     }
   }
 
-  if (bestQuad && bestScore >= 0.25) {
+  if (bestQuad && bestScore >= 0.24) {
+    const snapped = refineQuadCorners(bestQuad, grad, contrast, gxArr, gyArr, w, h);
+    const snappedScore = scoreQuad(snapped, grad, gxArr, gyArr, contrast, w, h);
     return {
-      quad: bestQuad,
-      confidence: Math.min(1, bestScore),
+      quad: snapped,
+      confidence: Math.min(1, Math.max(bestScore, snappedScore)),
       detected: true,
     };
   }
@@ -780,7 +957,6 @@ export function quadShiftDistance(a: Quad | null, b: Quad): number {
 
 /**
  * Solves 8x8 projective homography mapping (0,0),(W,0),(W,H),(0,H) -> srcQuad.
- * Returns [h0..h7] where h8 = 1.
  */
 export function solveHomography(
   outW: number,
@@ -794,7 +970,6 @@ export function solveHomography(
     { x: 0, y: outH },
   ];
 
-  // Build 8x9 augmented matrix
   const A: number[][] = [];
   for (let i = 0; i < 4; i++) {
     const u = dst[i].x;
@@ -805,7 +980,6 @@ export function solveHomography(
     A.push([0, 0, 0, u, v, 1, -y * u, -y * v, y]);
   }
 
-  // Gaussian elimination with partial pivoting
   for (let col = 0; col < 8; col++) {
     let pivot = col;
     for (let row = col + 1; row < 8; row++) {
@@ -829,13 +1003,28 @@ export function solveHomography(
   return A.map((row) => row[8]);
 }
 
+function applyUnsharpSharpen(imageData: ImageData, amount = 0.42): void {
+  const { width: w, height: h, data } = imageData;
+  const copy = new Uint8ClampedArray(data);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const blur =
+          (copy[i - w * 4 + c] + copy[i + w * 4 + c] + copy[i - 4 + c] + copy[i + 4 + c]) * 0.25;
+        const val = copy[i + c] + (copy[i + c] - blur) * amount;
+        data[i + c] = val < 0 ? 0 : val > 255 ? 255 : Math.round(val);
+      }
+    }
+  }
+}
+
 function applyEnhancementFilter(imageData: ImageData, filter: ScanFilter): void {
   if (filter === "original") return;
   const { width, height, data } = imageData;
   const len = data.length;
 
   if (filter === "magic") {
-    // Auto-contrast stretch + crisp saturation boost
     let minL = 255;
     let maxL = 0;
     for (let i = 0; i < len; i += 4) {
@@ -846,26 +1035,31 @@ function applyEnhancementFilter(imageData: ImageData, filter: ScanFilter): void 
     const span = Math.max(24, maxL - minL);
     const scale = 255 / span;
     for (let i = 0; i < len; i += 4) {
-      data[i] = Math.max(0, Math.min(255, Math.round((data[i] - minL * 0.65) * scale)));
-      data[i + 1] = Math.max(0, Math.min(255, Math.round((data[i + 1] - minL * 0.65) * scale)));
-      data[i + 2] = Math.max(0, Math.min(255, Math.round((data[i + 2] - minL * 0.65) * scale)));
+      data[i] = Math.max(0, Math.min(255, Math.round((data[i] - minL * 0.6) * scale)));
+      data[i + 1] = Math.max(0, Math.min(255, Math.round((data[i + 1] - minL * 0.6) * scale)));
+      data[i + 2] = Math.max(0, Math.min(255, Math.round((data[i + 2] - minL * 0.6) * scale)));
     }
+    applyUnsharpSharpen(imageData, 0.28);
     return;
   }
 
-  // Compute coarse local white envelope for shadow removal ("crisp" and "bw")
-  const block = Math.max(12, Math.floor(Math.min(width, height) / 14));
-  const gw = Math.ceil(width / block);
-  const gh = Math.ceil(height / block);
+  // Smooth bilinearly interpolated local white-point envelope for shadow-free OCR readability ("crisp" & "bw")
+  const block = Math.max(16, Math.floor(Math.min(width, height) / 14));
+  const gw = Math.max(2, Math.ceil(width / block) + 1);
+  const gh = Math.max(2, Math.ceil(height / block) + 1);
   const bg = new Float32Array(gw * gh);
 
   for (let by = 0; by < gh; by++) {
+    const cy = Math.min(height - 1, by * block);
+    const yStart = Math.max(0, cy - Math.floor(block * 0.75));
+    const yEnd = Math.min(height, cy + Math.floor(block * 0.75));
     for (let bx = 0; bx < gw; bx++) {
-      let localMax = 80;
-      const yEnd = Math.min(height, (by + 1) * block);
-      const xEnd = Math.min(width, (bx + 1) * block);
-      for (let y = by * block; y < yEnd; y += 2) {
-        for (let x = bx * block; x < xEnd; x += 2) {
+      const cx = Math.min(width - 1, bx * block);
+      const xStart = Math.max(0, cx - Math.floor(block * 0.75));
+      const xEnd = Math.min(width, cx + Math.floor(block * 0.75));
+      let localMax = 85;
+      for (let y = yStart; y < yEnd; y += 2) {
+        for (let x = xStart; x < xEnd; x += 2) {
           const p = (y * width + x) * 4;
           const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
           if (l > localMax) localMax = l;
@@ -876,30 +1070,44 @@ function applyEnhancementFilter(imageData: ImageData, filter: ScanFilter): void 
   }
 
   for (let y = 0; y < height; y++) {
-    const by = Math.min(gh - 1, Math.floor(y / block));
+    const gyF = Math.min(gh - 1.001, y / block);
+    const by0 = Math.floor(gyF);
+    const by1 = Math.min(gh - 1, by0 + 1);
+    const fy = gyF - by0;
     for (let x = 0; x < width; x++) {
-      const bx = Math.min(gw - 1, Math.floor(x / block));
-      const env = bg[by * gw + bx];
+      const gxF = Math.min(gw - 1.001, x / block);
+      const bx0 = Math.floor(gxF);
+      const bx1 = Math.min(gw - 1, bx0 + 1);
+      const fx = gxF - bx0;
+
+      const e00 = bg[by0 * gw + bx0];
+      const e10 = bg[by0 * gw + bx1];
+      const e01 = bg[by1 * gw + bx0];
+      const e11 = bg[by1 * gw + bx1];
+      const env =
+        (e00 * (1 - fx) + e10 * fx) * (1 - fy) + (e01 * (1 - fx) + e11 * fx) * fy;
+
       const p = (y * width + x) * 4;
-      const gain = 250 / Math.max(90, env);
+      const gain = 252 / Math.max(90, env);
       if (filter === "crisp") {
         const r = Math.min(255, data[p] * gain);
         const g = Math.min(255, data[p + 1] * gain);
         const b = Math.min(255, data[p + 2] * gain);
-        // S-curve contrast for crisp ink on clean paper
-        const adj = (v: number) => Math.max(0, Math.min(255, Math.round((v - 128) * 1.18 + 138)));
+        const adj = (v: number) => Math.max(0, Math.min(255, Math.round((v - 128) * 1.2 + 136)));
         data[p] = adj(r);
         data[p + 1] = adj(g);
         data[p + 2] = adj(b);
       } else if (filter === "bw") {
         const l = (0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]) * gain;
-        const v = l > 188 ? 255 : Math.max(0, Math.min(255, Math.round((l - 132) * 2.2 + 128)));
+        const v = l > 186 ? 255 : Math.max(0, Math.min(255, Math.round((l - 130) * 2.35 + 125)));
         data[p] = v;
         data[p + 1] = v;
         data[p + 2] = v;
       }
     }
   }
+
+  applyUnsharpSharpen(imageData, filter === "crisp" ? 0.38 : 0.3);
 }
 
 /**
@@ -932,8 +1140,7 @@ export function warpDocumentFromCanvas(
   let outW = Math.round(Math.max(topW, botW));
   let outH = Math.round(Math.max(leftH, rightH));
 
-  // Clamp max dimension to 1800px so PDF/DOCX sizes stay fast & crisp
-  const maxDim = 1800;
+  const maxDim = 2000;
   const scale = Math.min(1, maxDim / Math.max(outW, outH, 1));
   outW = Math.max(120, Math.round(outW * scale));
   outH = Math.max(120, Math.round(outH * scale));

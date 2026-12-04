@@ -1,3 +1,5 @@
+import type { OcrLineBox } from "@/lib/ocrEngine";
+
 export type ScanOutputFormat = "pdf" | "docx" | "jpg" | "png";
 
 export interface ScannedSlideInput {
@@ -5,6 +7,8 @@ export interface ScannedSlideInput {
   dataUrl: string;
   width: number;
   height: number;
+  ocrText?: string;
+  ocrLines?: OcrLineBox[];
 }
 
 const CRC_TABLE = (() => {
@@ -150,9 +154,9 @@ async function reencodeImage(dataUrl: string, mime: "image/jpeg" | "image/png", 
   return canvas.toDataURL(mime, quality);
 }
 
-/** Builds a valid multi-page OOXML .docx file embedding each scanned slide cleanly. */
+/** Builds a valid multi-page OOXML .docx file embedding each scanned slide and extracted OCR text. */
 export function buildDocxBytes(
-  slides: Array<{ bytes: Uint8Array; ext: "jpg" | "png"; width: number; height: number }>,
+  slides: Array<{ bytes: Uint8Array; ext: "jpg" | "png"; width: number; height: number; ocrText?: string }>,
   title: string,
 ): Uint8Array {
   const enc = new TextEncoder();
@@ -200,6 +204,15 @@ ${docRelsItems}
       const docPrId = i + 1;
       const rId = `rId${i + 1}`;
       const pageBreak = i < slides.length - 1 ? "<w:r><w:br w:type=\"page\"/></w:r>" : "";
+      const ocrParagraphs = (slide.ocrText || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map(
+          (line) =>
+            `<w:p><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`,
+        )
+        .join("\n");
 
       return `<w:p>
       <w:pPr><w:jc w:val="center"/></w:pPr>
@@ -229,7 +242,7 @@ ${docRelsItems}
           </wp:inline>
         </w:drawing>
       </w:r>${pageBreak}
-    </w:p>`;
+    </w:p>${ocrParagraphs ? `\n${ocrParagraphs}` : ""}`;
     })
     .join("\n");
 
@@ -289,7 +302,13 @@ export async function prepareScannedDocuments(
       slides.map(async (slide) => {
         const jpgUrl = await reencodeImage(slide.dataUrl, "image/jpeg", 0.9);
         const { bytes } = dataUrlToBytes(jpgUrl);
-        return { bytes, ext: "jpg" as const, width: slide.width, height: slide.height };
+        return {
+          bytes,
+          ext: "jpg" as const,
+          width: slide.width,
+          height: slide.height,
+          ocrText: slide.ocrText,
+        };
       }),
     );
     const docxBytes = buildDocxBytes(encodedSlides, baseName);
@@ -333,6 +352,23 @@ export async function prepareScannedDocuments(
 
     const jpgUrl = await reencodeImage(slide.dataUrl, "image/jpeg", 0.92);
     doc.addImage(jpgUrl, "JPEG", x, y, drawW, drawH, `slide-${i + 1}`, "FAST");
+
+    // Embed invisible searchable OCR text layer on top of scanned slide when available
+    if (slide.ocrLines && slide.ocrLines.length > 0) {
+      for (const line of slide.ocrLines) {
+        const lx = x + line.x0 * drawW;
+        const ly = y + line.y1 * drawH;
+        const lineH = Math.max(6, Math.min(28, (line.y1 - line.y0) * drawH * 0.9));
+        doc.setFontSize(lineH);
+        doc.text(line.text, lx, ly, { renderingMode: "invisible" });
+      }
+    } else if (slide.ocrText && slide.ocrText.trim()) {
+      doc.setFontSize(10);
+      doc.text(slide.ocrText.trim(), x + 4, y + 14, {
+        renderingMode: "invisible",
+        maxWidth: Math.max(40, drawW - 8),
+      });
+    }
   }
 
   const blob = doc.output("blob");

@@ -1,21 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Crop,
   FileText,
-  FlipHorizontal2,
   ImagePlus,
   Loader2,
   Plus,
+  RefreshCw,
   RotateCw,
   ScanLine,
   Send,
   Sparkles,
   Trash2,
   Wand2,
+  X,
   Zap,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -24,9 +26,12 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { useDeviceIdentity } from "@/context/DeviceContext";
 import { useSenderPeer } from "@/hooks/useSenderPeer";
 import {
+  computeVisibleVideoCrop,
   DEFAULT_GUIDE_QUAD,
   detectDocumentQuad,
   quadShiftDistance,
@@ -37,6 +42,7 @@ import {
   type ScanFilter,
 } from "@/lib/documentScanner";
 import { prepareScannedDocuments, type ScanOutputFormat } from "@/lib/documentPackager";
+import { extractOcrFromDataUrl, type OcrLineBox } from "@/lib/ocrEngine";
 import { cn } from "@/lib/utils";
 
 interface CapturedSlide {
@@ -50,6 +56,9 @@ interface CapturedSlide {
   warpedDataUrl: string;
   warpedWidth: number;
   warpedHeight: number;
+  ocrText?: string;
+  ocrLines?: OcrLineBox[];
+  ocrStatus?: "pending" | "done" | "unavailable";
 }
 
 type ScannerStage = "camera" | "crop" | "deck";
@@ -57,23 +66,31 @@ type ScannerStage = "camera" | "crop" | "deck";
 interface DocumentScannerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Optional callback to attach prepared file(s) to the sender queue instead of sending right away */
   onAttachFiles?: (files: File[]) => void;
 }
 
 const FILTER_LABELS: Array<{ id: ScanFilter; label: string }> = [
-  { id: "original", label: "Original" },
+  { id: "crisp", label: "OCR Crisp" },
   { id: "magic", label: "Magic Color" },
-  { id: "crisp", label: "Document" },
-  { id: "bw", label: "B&W Ink" },
+  { id: "bw", label: "B&W Scan" },
+  { id: "original", label: "Original" },
 ];
 
 const FORMAT_OPTIONS: Array<{ id: ScanOutputFormat; label: string; desc: string }> = [
-  { id: "pdf", label: "PDF", desc: "Multi-page document" },
-  { id: "docx", label: "DOCX", desc: "Word document" },
+  { id: "pdf", label: "PDF", desc: "Searchable OCR PDF" },
+  { id: "docx", label: "DOCX", desc: "Image + OCR text" },
   { id: "jpg", label: "JPG", desc: "Photo per slide" },
   { id: "png", label: "PNG", desc: "Lossless image" },
 ];
+
+const IDLE_VIEWPORT_GUIDE: Quad = [
+  { x: 0.11, y: 0.2 },
+  { x: 0.89, y: 0.2 },
+  { x: 0.89, y: 0.73 },
+  { x: 0.11, y: 0.73 },
+];
+
+const AUTO_CAPTURE_FRAMES = 14; // ~1.5s steady lock at ~100ms per tick
 
 function canvasFromDataUrl(dataUrl: string): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
@@ -98,11 +115,13 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
   const { identity, checkUsername, saveDeviceUsername } = useDeviceIdentity();
   const { sendFiles, transferProgress } = useSenderPeer();
 
+  const viewfinderRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cropStageRef = useRef<HTMLDivElement>(null);
+  const captureTriggeredRef = useRef(false);
 
   const [stage, setStage] = useState<ScannerStage>("camera");
   const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
@@ -110,9 +129,10 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
   const [cameraReady, setCameraReady] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [autoEnhance, setAutoEnhance] = useState(true);
 
   // Live detection state
-  const [liveQuad, setLiveQuad] = useState<Quad>(DEFAULT_GUIDE_QUAD);
+  const [liveQuad, setLiveQuad] = useState<Quad>(IDLE_VIEWPORT_GUIDE);
   const [edgeDetected, setEdgeDetected] = useState(false);
   const [stableFrames, setStableFrames] = useState(0);
   const prevQuadRef = useRef<Quad | null>(null);
@@ -124,32 +144,19 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     height: number;
   } | null>(null);
   const [draftQuad, setDraftQuad] = useState<Quad>(DEFAULT_GUIDE_QUAD);
-  const [draftFilter, setDraftFilter] = useState<ScanFilter>("magic");
+  const [draftFilter, setDraftFilter] = useState<ScanFilter>("crisp");
   const [draftRotation, setDraftRotation] = useState(0);
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [warping, setWarping] = useState(false);
 
-  // Multi-slide deck + submission
+  // Multi-slide deck + OCR + submission
   const [slides, setSlides] = useState<CapturedSlide[]>([]);
+  const [ocrExpanded, setOcrExpanded] = useState(false);
   const [outputFormat, setOutputFormat] = useState<ScanOutputFormat>("pdf");
   const [docTitle, setDocTitle] = useState(() => `Scan_${new Date().toISOString().slice(0, 10)}`);
   const [senderName, setSenderName] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setSenderName(identity?.username || localStorage.getItem("sender_name") || "");
-      setDocTitle(`Scan_${new Date().toISOString().slice(0, 10)}`);
-    } else {
-      stopCamera();
-      setSlides([]);
-      setDraftFrame(null);
-      setEditingSlideId(null);
-      setStage("camera");
-      setCameraError(null);
-    }
-  }, [open, identity?.username]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -161,12 +168,30 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     setTorchSupported(false);
   }, []);
 
+  useEffect(() => {
+    if (open) {
+      setSenderName(identity?.username || localStorage.getItem("sender_name") || "");
+      setDocTitle(`Scan_${new Date().toISOString().slice(0, 10)}`);
+      captureTriggeredRef.current = false;
+    } else {
+      stopCamera();
+      setSlides([]);
+      setDraftFrame(null);
+      setEditingSlideId(null);
+      setStage("camera");
+      setCameraError(null);
+      setOcrExpanded(false);
+    }
+  }, [open, identity?.username, stopCamera]);
+
   const startCamera = useCallback(async () => {
     stopCamera();
     setCameraError(null);
+    captureTriggeredRef.current = false;
+    setStableFrames(0);
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Camera access is unavailable in this browser. You can still import any photo or card image below.");
+      setCameraError("Camera access is unavailable in this browser. Import a photo or card below.");
       return;
     }
 
@@ -196,8 +221,8 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     } catch (err) {
       const msg =
         err instanceof Error && err.name === "NotAllowedError"
-          ? "Camera permission was denied. Allow camera access or import an image directly."
-          : "Could not open camera on this device. Use Import Photo below to scan and crop any image.";
+          ? "Camera permission denied. Allow camera access or tap Import to scan a photo."
+          : "Could not open camera on this device. Tap Import to scan and crop any image.";
       setCameraError(msg);
     }
   }, [facingMode, stopCamera]);
@@ -211,7 +236,99 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     return () => stopCamera();
   }, [open, stage, startCamera, stopCamera]);
 
-  // Real-time document/card edge detection loop (~10 fps)
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) {
+      toast.info("Flashlight is unavailable on this camera");
+      return;
+    }
+    try {
+      const next = !torchOn;
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet & { torch: boolean }],
+      });
+      setTorchOn(next);
+    } catch {
+      toast.error("Unable to toggle flashlight on this device");
+    }
+  };
+
+  const enterCropStage = useCallback(
+    async (
+      sourceCanvas: HTMLCanvasElement,
+      initialQuad?: Quad,
+      existingSlide?: CapturedSlide,
+    ) => {
+      let detectedQuad = initialQuad;
+      if (!detectedQuad) {
+        const aw = 280;
+        const ah = Math.max(120, Math.round((sourceCanvas.height / sourceCanvas.width) * aw));
+        const probe = document.createElement("canvas");
+        probe.width = aw;
+        probe.height = ah;
+        probe.getContext("2d")!.drawImage(sourceCanvas, 0, 0, aw, ah);
+        const res = detectDocumentQuad(probe.getContext("2d")!.getImageData(0, 0, aw, ah));
+        detectedQuad = res.quad;
+      }
+
+      setDraftFrame({
+        dataUrl: sourceCanvas.toDataURL("image/jpeg", 0.94),
+        width: sourceCanvas.width,
+        height: sourceCanvas.height,
+      });
+      setDraftQuad(detectedQuad);
+      setDraftFilter(existingSlide?.filter || (autoEnhance ? "crisp" : "original"));
+      setDraftRotation(existingSlide?.rotation || 0);
+      setEditingSlideId(existingSlide?.id || null);
+      setStage("crop");
+    },
+    [autoEnhance],
+  );
+
+  const handleCapturePhoto = useCallback(async () => {
+    const video = videoRef.current;
+    const vf = viewfinderRef.current;
+    if (!video || !video.videoWidth) {
+      toast.error("Camera is still warming up");
+      return;
+    }
+    if (captureTriggeredRef.current) return;
+    captureTriggeredRef.current = true;
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const cw = vf?.clientWidth || vw;
+    const ch = vf?.clientHeight || vh;
+    const crop = computeVisibleVideoCrop(vw, vh, cw, ch);
+
+    const full = document.createElement("canvas");
+    full.width = Math.max(160, Math.round(crop.sw));
+    full.height = Math.max(160, Math.round(crop.sh));
+    full.getContext("2d")!.drawImage(
+      video,
+      crop.sx,
+      crop.sy,
+      crop.sw,
+      crop.sh,
+      0,
+      0,
+      full.width,
+      full.height,
+    );
+
+    const aw = 288;
+    const ah = Math.max(120, Math.round((full.height / full.width) * aw));
+    const probe = document.createElement("canvas");
+    probe.width = aw;
+    probe.height = ah;
+    probe.getContext("2d")!.drawImage(full, 0, 0, aw, ah);
+    const det = detectDocumentQuad(probe.getContext("2d")!.getImageData(0, 0, aw, ah));
+    const bestQuad = det.detected ? det.quad : edgeDetected ? liveQuad : DEFAULT_GUIDE_QUAD;
+
+    await enterCropStage(full, bestQuad);
+  }, [edgeDetected, enterCropStage, liveQuad]);
+
+  // Real-time document/card edge detection loop aligned 1:1 with visible object-cover viewport
   useEffect(() => {
     if (!open || stage !== "camera" || !cameraReady) return;
 
@@ -228,26 +345,33 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     const tick = () => {
       if (stopped) return;
       const video = videoRef.current;
+      const vf = viewfinderRef.current;
       if (video && video.videoWidth > 0 && video.videoHeight > 0) {
-        const aw = 224;
-        const ah = Math.max(120, Math.round((video.videoHeight / video.videoWidth) * aw));
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const cw = vf?.clientWidth || vw;
+        const ch = vf?.clientHeight || vh;
+        const crop = computeVisibleVideoCrop(vw, vh, cw, ch);
+
+        const aw = 272;
+        const ah = Math.max(120, Math.round((crop.sh / Math.max(1, crop.sw)) * aw));
         if (canvas.width !== aw || canvas.height !== ah) {
           canvas.width = aw;
           canvas.height = ah;
         }
-        ctx.drawImage(video, 0, 0, aw, ah);
+        ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, aw, ah);
         const img = ctx.getImageData(0, 0, aw, ah);
         const result = detectDocumentQuad(img);
 
         if (result.detected) {
-          const smoothed = smoothQuad(prevQuadRef.current, result.quad, 0.36);
+          const smoothed = smoothQuad(prevQuadRef.current, result.quad, 0.38);
           const shift = quadShiftDistance(prevQuadRef.current, smoothed);
           prevQuadRef.current = smoothed;
           setLiveQuad(smoothed);
           setEdgeDetected(true);
-          setStableFrames((prev) => (shift < 0.025 ? Math.min(12, prev + 1) : 1));
+          setStableFrames((prev) => (shift < 0.024 ? Math.min(AUTO_CAPTURE_FRAMES + 2, prev + 1) : 1));
         } else {
-          prevQuadRef.current = smoothQuad(prevQuadRef.current, DEFAULT_GUIDE_QUAD, 0.18);
+          prevQuadRef.current = smoothQuad(prevQuadRef.current, IDLE_VIEWPORT_GUIDE, 0.16);
           setLiveQuad(prevQuadRef.current);
           setEdgeDetected(false);
           setStableFrames(0);
@@ -256,83 +380,20 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
       timer = window.setTimeout(tick, 100);
     };
 
-    timer = window.setTimeout(tick, 140);
+    timer = window.setTimeout(tick, 120);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
     };
   }, [open, stage, cameraReady]);
 
-  const toggleTorch = async () => {
-    const track = streamRef.current?.getVideoTracks()[0];
-    if (!track) return;
-    try {
-      const next = !torchOn;
-      await track.applyConstraints({
-        advanced: [{ torch: next } as MediaTrackConstraintSet & { torch: boolean }],
-      });
-      setTorchOn(next);
-    } catch {
-      toast.error("Flashlight is not controllable on this camera");
+  // Auto-capture when device held steady over detected edges
+  useEffect(() => {
+    if (!open || stage !== "camera" || !cameraReady || !edgeDetected) return;
+    if (stableFrames >= AUTO_CAPTURE_FRAMES && !captureTriggeredRef.current) {
+      void handleCapturePhoto();
     }
-  };
-
-  const enterCropStage = useCallback(
-    async (
-      sourceCanvas: HTMLCanvasElement,
-      initialQuad?: Quad,
-      existingSlide?: CapturedSlide,
-    ) => {
-      // Run detection on downsampled copy if no initial quad was passed
-      let detectedQuad = initialQuad;
-      if (!detectedQuad) {
-        const aw = 240;
-        const ah = Math.max(120, Math.round((sourceCanvas.height / sourceCanvas.width) * aw));
-        const probe = document.createElement("canvas");
-        probe.width = aw;
-        probe.height = ah;
-        probe.getContext("2d")!.drawImage(sourceCanvas, 0, 0, aw, ah);
-        const res = detectDocumentQuad(probe.getContext("2d")!.getImageData(0, 0, aw, ah));
-        detectedQuad = res.quad;
-      }
-
-      setDraftFrame({
-        dataUrl: sourceCanvas.toDataURL("image/jpeg", 0.94),
-        width: sourceCanvas.width,
-        height: sourceCanvas.height,
-      });
-      setDraftQuad(detectedQuad);
-      setDraftFilter(existingSlide?.filter || "magic");
-      setDraftRotation(existingSlide?.rotation || 0);
-      setEditingSlideId(existingSlide?.id || null);
-      setStage("crop");
-    },
-    [],
-  );
-
-  const handleCapturePhoto = async () => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) {
-      toast.error("Camera is still warming up");
-      return;
-    }
-    const full = document.createElement("canvas");
-    full.width = video.videoWidth;
-    full.height = video.videoHeight;
-    full.getContext("2d")!.drawImage(video, 0, 0, full.width, full.height);
-
-    // Re-run edge detection right on captured still for crisp alignment
-    const aw = 260;
-    const ah = Math.max(120, Math.round((full.height / full.width) * aw));
-    const probe = document.createElement("canvas");
-    probe.width = aw;
-    probe.height = ah;
-    probe.getContext("2d")!.drawImage(full, 0, 0, aw, ah);
-    const det = detectDocumentQuad(probe.getContext("2d")!.getImageData(0, 0, aw, ah));
-    const bestQuad = det.detected ? det.quad : edgeDetected ? liveQuad : DEFAULT_GUIDE_QUAD;
-
-    await enterCropStage(full, bestQuad);
-  };
+  }, [open, stage, cameraReady, edgeDetected, stableFrames, handleCapturePhoto]);
 
   const handleImportImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -348,7 +409,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
         img.onload = () => resolve();
         img.onerror = () => reject(new Error("Unsupported image"));
       });
-      const maxDim = 1800;
+      const maxDim = 2000;
       const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
       const c = document.createElement("canvas");
       c.width = Math.round(img.naturalWidth * scale);
@@ -390,16 +451,42 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     };
   }, [draggingCorner, updateCornerFromPointer]);
 
+  const runSlideOcrInBackground = useCallback(
+    async (slideId: string, warpedDataUrl: string, warpedWidth: number, warpedHeight: number) => {
+      try {
+        const ocr = await extractOcrFromDataUrl(warpedDataUrl, warpedWidth, warpedHeight);
+        setSlides((prev) =>
+          prev.map((s) =>
+            s.id === slideId
+              ? {
+                  ...s,
+                  ocrText: ocr.text,
+                  ocrLines: ocr.lines,
+                  ocrStatus: "done",
+                }
+              : s,
+          ),
+        );
+      } catch {
+        setSlides((prev) =>
+          prev.map((s) => (s.id === slideId ? { ...s, ocrStatus: "unavailable" } : s)),
+        );
+      }
+    },
+    [],
+  );
+
   const commitCroppedSlide = async (goToCameraNext: boolean) => {
     if (!draftFrame) return;
     setWarping(true);
     try {
       const srcCanvas = await canvasFromDataUrl(draftFrame.dataUrl);
       const warped = warpDocumentFromCanvas(srcCanvas, draftQuad, draftFilter, draftRotation);
-      const warpedDataUrl = warped.toDataURL("image/jpeg", 0.92);
+      const warpedDataUrl = warped.toDataURL("image/jpeg", 0.93);
+      const slideId = editingSlideId || crypto.randomUUID();
 
       const newSlide: CapturedSlide = {
-        id: editingSlideId || crypto.randomUUID(),
+        id: slideId,
         sourceDataUrl: draftFrame.dataUrl,
         sourceWidth: draftFrame.width,
         sourceHeight: draftFrame.height,
@@ -409,6 +496,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
         warpedDataUrl,
         warpedWidth: warped.width,
         warpedHeight: warped.height,
+        ocrStatus: "pending",
       };
 
       setSlides((prev) =>
@@ -418,8 +506,10 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
       );
       setEditingSlideId(null);
       setDraftFrame(null);
-      toast.success(editingSlideId ? "Slide updated" : "Slide cropped & aligned");
+      toast.success(editingSlideId ? "Slide updated" : "Slide captured & aligned");
       setStage(goToCameraNext ? "camera" : "deck");
+
+      void runSlideOcrInBackground(slideId, warpedDataUrl, warped.width, warped.height);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not crop document");
     } finally {
@@ -446,6 +536,20 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     setSlides((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const combinedOcrText = useMemo(
+    () =>
+      slides
+        .map((s) => s.ocrText?.trim() || "")
+        .filter(Boolean)
+        .join("\n\n"),
+    [slides],
+  );
+
+  const ocrPendingCount = useMemo(
+    () => slides.filter((s) => s.ocrStatus === "pending").length,
+    [slides],
+  );
+
   const handleSubmit = async (mode: "send" | "attach") => {
     if (slides.length === 0) {
       toast.error("Capture at least one slide first");
@@ -466,6 +570,8 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
           dataUrl: s.warpedDataUrl,
           width: s.warpedWidth,
           height: s.warpedHeight,
+          ocrText: s.ocrText,
+          ocrLines: s.ocrLines,
         })),
         outputFormat,
         docTitle,
@@ -478,7 +584,6 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
         return;
       }
 
-      // Verify / save sender device username if not yet registered under that name
       if (!identity || identity.username.toLowerCase() !== cleanSender.toLowerCase()) {
         const avail = await checkUsername(cleanSender);
         if (!avail.available) {
@@ -514,42 +619,20 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
     `L${(q[2].x * 100).toFixed(2)},${(q[2].y * 100).toFixed(2)} ` +
     `L${(q[1].x * 100).toFixed(2)},${(q[1].y * 100).toFixed(2)} Z`;
 
+  const autoCapProgress = Math.min(1, stableFrames / AUTO_CAPTURE_FRAMES);
+  const autoCapSecondsLeft = Math.max(1, Math.ceil(((AUTO_CAPTURE_FRAMES - stableFrames) * 100) / 1000));
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl p-0 overflow-hidden rounded-[28px] border-border/60 bg-card shadow-2xl max-h-[94svh] flex flex-col">
-        {/* Top bar (pr-14 reserves space for single DialogContent close button) */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 pr-14 border-b border-border/60 bg-card/95 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white">
-              <ScanLine className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <DialogTitle className="text-base font-bold text-foreground">
-                Scan to Document
-              </DialogTitle>
-              <p className="text-[11px] text-muted-foreground truncate">
-                {stage === "camera"
-                  ? "Smart edge outlining · Point at any document, card, or photo"
-                  : stage === "crop"
-                    ? "Drag corners for pixel-perfect perspective alignment"
-                    : `${slides.length} slide${slides.length === 1 ? "" : "s"} ready · Choose PDF, DOCX, JPG, or PNG`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {slides.length > 0 && stage !== "deck" && (
-              <Button
-                size="sm"
-                onClick={() => setStage("deck")}
-                className="rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs h-9 px-3.5"
-              >
-                Submit ({slides.length})
-              </Button>
-            )}
-          </div>
-        </div>
-
+      <DialogContent
+        hideCloseButton
+        className={cn(
+          "p-0 overflow-hidden bg-slate-950 flex flex-col border-0 shadow-2xl",
+          // Mobile: true full-screen edge-to-edge 100dvh; Desktop: clean centered modal
+          "fixed inset-0 left-0 top-0 translate-x-0 translate-y-0 w-screen h-[100dvh] max-w-none max-h-[100dvh] rounded-none",
+          "sm:inset-auto sm:left-[50%] sm:top-[50%] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-3xl sm:h-[min(860px,92vh)] sm:rounded-[28px] sm:border sm:border-white/15",
+        )}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -558,283 +641,413 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
           onChange={handleImportImage}
         />
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto min-h-0 bg-slate-950/95 text-white">
-          <AnimatePresence mode="wait">
-            {stage === "camera" && (
-              <motion.div
-                key="camera-stage"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex flex-col h-full"
-              >
-                <div className="relative flex-1 min-h-[340px] sm:min-h-[430px] bg-black flex items-center justify-center overflow-hidden">
-                  {cameraError ? (
-                    <div className="max-w-sm px-6 py-10 text-center space-y-4">
-                      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-white/10 text-blue-400">
-                        <Camera className="h-8 w-8" />
-                      </div>
-                      <p className="text-sm text-white/90 font-medium">{cameraError}</p>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <Button
-                          onClick={() => void startCamera()}
-                          variant="secondary"
-                          className="rounded-full"
-                        >
-                          Retry Camera
-                        </Button>
-                        <Button
-                          onClick={() => fileInputRef.current?.click()}
-                          className="rounded-full bg-gradient-to-r from-blue-600 to-fuchsia-600 text-white"
-                        >
-                          <ImagePlus className="h-4 w-4 mr-1.5" />
-                          Import Photo / Card
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <video
-                        ref={videoRef}
-                        playsInline
-                        muted
-                        className="h-full w-full object-cover max-h-[58vh]"
-                      />
+        <AnimatePresence mode="wait">
+          {stage === "camera" && (
+            <motion.div
+              key="camera-stage"
+              ref={viewfinderRef}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="relative flex-1 w-full h-full flex flex-col justify-between overflow-hidden bg-slate-950 select-none"
+            >
+              {/* Full-bleed Camera Preview */}
+              {!cameraError && (
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
 
-                      {/* Smart edge overlay SVG */}
-                      {cameraReady && (
-                        <svg
-                          viewBox="0 0 100 100"
-                          preserveAspectRatio="none"
-                          className="pointer-events-none absolute inset-0 h-full w-full"
-                        >
-                          <path
-                            d={maskHolePath(liveQuad)}
-                            fill={edgeDetected ? "rgba(8, 12, 26, 0.42)" : "rgba(8, 12, 26, 0.25)"}
-                            fillRule="evenodd"
-                          />
-                          <polygon
-                            points={quadPointsString(liveQuad)}
-                            fill={edgeDetected ? "rgba(56, 189, 248, 0.12)" : "transparent"}
-                            stroke={
-                              stableFrames >= 4
-                                ? "#34D399"
-                                : edgeDetected
-                                  ? "#38BDF8"
-                                  : "rgba(255,255,255,0.45)"
-                            }
-                            strokeWidth="0.75"
-                            strokeDasharray={edgeDetected ? undefined : "2 1.5"}
-                            strokeLinejoin="round"
-                          />
-                          {liveQuad.map((pt: Point, idx: number) => (
-                            <circle
-                              key={idx}
-                              cx={pt.x * 100}
-                              cy={pt.y * 100}
-                              r={edgeDetected ? "1.35" : "0.9"}
-                              fill={stableFrames >= 4 ? "#34D399" : edgeDetected ? "#38BDF8" : "#ffffff"}
-                              stroke="#0f172a"
-                              strokeWidth="0.35"
-                            />
-                          ))}
-                        </svg>
+              {/* Live Glowing Document Outline + Perfect Circular Corner Handles */}
+              {cameraReady && !cameraError && (
+                <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="h-full w-full"
+                  >
+                    <defs>
+                      <filter id="doc-edge-glow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feGaussianBlur stdDeviation="0.55" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
+                    </defs>
+                    <path
+                      d={maskHolePath(liveQuad)}
+                      fill={edgeDetected ? "rgba(5, 10, 24, 0.42)" : "rgba(5, 10, 24, 0.26)"}
+                      fillRule="evenodd"
+                    />
+                    <polygon
+                      points={quadPointsString(liveQuad)}
+                      fill={edgeDetected ? "rgba(96, 165, 250, 0.12)" : "transparent"}
+                      stroke={edgeDetected ? "#93C5FD" : "rgba(255,255,255,0.5)"}
+                      strokeWidth={edgeDetected ? 2.5 : 1.75}
+                      vectorEffect="non-scaling-stroke"
+                      strokeDasharray={edgeDetected ? undefined : "6 5"}
+                      strokeLinejoin="round"
+                      filter={edgeDetected ? "url(#doc-edge-glow)" : undefined}
+                    />
+                  </svg>
+                  {liveQuad.map((pt: Point, idx: number) => (
+                    <span
+                      key={idx}
+                      style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                      className={cn(
+                        "absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white transition-all duration-100",
+                        edgeDetected
+                          ? "h-3.5 w-3.5 bg-[#60A5FA] shadow-[0_0_12px_rgba(96,165,250,0.95)]"
+                          : "h-2.5 w-2.5 bg-white/90 shadow-sm",
                       )}
-
-                      {/* Status Pill */}
-                      <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2">
-                        <div
-                          className={cn(
-                            "flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur-md shadow-lg border",
-                            stableFrames >= 4
-                              ? "bg-emerald-500/85 border-emerald-300/40 text-white"
-                              : edgeDetected
-                                ? "bg-sky-500/80 border-sky-300/40 text-white"
-                                : "bg-black/60 border-white/15 text-white/85",
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "h-2 w-2 rounded-full",
-                              stableFrames >= 4
-                                ? "bg-white animate-ping"
-                                : edgeDetected
-                                  ? "bg-sky-200 animate-pulse"
-                                  : "bg-white/60",
-                            )}
-                          />
-                          {stableFrames >= 4
-                            ? "Edges locked — Ready to capture"
-                            : edgeDetected
-                              ? "Smart edge outline active"
-                              : "Waiting for document, card, or photo…"}
-                        </div>
-                      </div>
-                    </>
-                  )}
+                    />
+                  ))}
                 </div>
+              )}
 
-                {/* Camera Controls Bar */}
-                <div className="flex items-center justify-between gap-3 px-5 py-4 bg-slate-900 border-t border-white/10">
-                  <div className="flex items-center gap-2">
+              {/* Camera Error / Fallback Overlay */}
+              {cameraError && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center gap-4 bg-slate-950">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#2563EB]/20 border border-[#2563EB]/35 text-[#60A5FA]">
+                    <Camera className="h-8 w-8" />
+                  </div>
+                  <div className="max-w-xs space-y-1.5">
+                    <p className="text-sm font-bold text-white">Camera Ready Check</p>
+                    <p className="text-xs text-white/75 leading-relaxed">{cameraError}</p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-2.5">
                     <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
+                      onClick={() => void startCamera()}
+                      variant="secondary"
+                      className="rounded-full h-10 px-5"
+                    >
+                      Retry Camera
+                    </Button>
+                    <Button
                       onClick={() => fileInputRef.current?.click()}
-                      className="rounded-full text-white/85 hover:text-white hover:bg-white/10"
+                      className="rounded-full h-10 px-5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
                     >
                       <ImagePlus className="h-4 w-4 mr-1.5" />
-                      Import
-                    </Button>
-                    {torchSupported && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={toggleTorch}
-                        className={cn(
-                          "rounded-full hover:bg-white/10",
-                          torchOn ? "text-amber-300" : "text-white/80",
-                        )}
-                        aria-label="Toggle flash"
-                      >
-                        <Zap className="h-4 w-4" />
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setFacingMode((m) => (m === "environment" ? "user" : "environment"))}
-                      className="rounded-full text-white/80 hover:text-white hover:bg-white/10"
-                      aria-label="Flip camera"
-                    >
-                      <FlipHorizontal2 className="h-4 w-4" />
+                      Import Photo / Card
                     </Button>
                   </div>
+                </div>
+              )}
 
-                  <button
-                    type="button"
-                    onClick={handleCapturePhoto}
-                    disabled={!cameraReady}
-                    aria-label="Capture slide"
-                    className="relative flex h-16 w-16 items-center justify-center rounded-full border-4 border-white/80 bg-white/15 p-1 transition-transform active:scale-95 disabled:opacity-40"
-                  >
-                    <span className="h-full w-full rounded-full bg-gradient-to-br from-blue-400 to-fuchsia-500 shadow-lg" />
-                  </button>
+              {/* Top Frosted Header Bar + Status Chips */}
+              <div className="relative z-20 px-3 sm:px-4 pt-[max(12px,env(safe-area-inset-top))] space-y-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#0F172A]/78 backdrop-blur-xl border border-white/12 px-3.5 py-2.5 shadow-lg">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-md">
+                      <ScanLine className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <DialogTitle className="text-sm sm:text-base font-bold text-white leading-tight">
+                        Document Scanner
+                      </DialogTitle>
+                      <p className="text-[11px] text-white/65 truncate">
+                        AI-powered edge detection &amp; OCR
+                      </p>
+                    </div>
+                  </div>
 
-                  <div className="flex items-center gap-2 min-w-[88px] justify-end">
+                  <div className="flex items-center gap-2 shrink-0">
                     {slides.length > 0 && (
                       <Button
                         type="button"
                         size="sm"
                         onClick={() => setStage("deck")}
-                        className="rounded-full bg-white text-slate-900 hover:bg-white/90 font-semibold"
+                        className="rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs h-8 px-3 font-semibold"
                       >
-                        Done ({slides.length})
+                        Review ({slides.length})
                       </Button>
                     )}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {stage === "crop" && draftFrame && (
-              <motion.div
-                key="crop-stage"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex flex-col p-4 sm:p-5 space-y-4 bg-slate-950"
-              >
-                <div className="flex items-center justify-between text-xs text-white/80">
-                  <span className="flex items-center gap-1.5">
-                    <Crop className="h-3.5 w-3.5 text-sky-400" />
-                    Drag any corner dot to refine alignment
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Button
+                    <button
                       type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setDraftRotation((r) => (r + 90) % 360)}
-                      className="h-8 rounded-full text-white/85 hover:bg-white/10 text-xs"
+                      onClick={() => onOpenChange(false)}
+                      aria-label="Close scanner"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
                     >
-                      <RotateCw className="h-3.5 w-3.5 mr-1" />
-                      Rotate
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setDraftQuad(DEFAULT_GUIDE_QUAD)}
-                      className="h-8 rounded-full text-white/85 hover:bg-white/10 text-xs"
-                    >
-                      Reset Box
-                    </Button>
+                      <X className="h-4.5 w-4.5" />
+                    </button>
                   </div>
                 </div>
 
-                {/* Interactive Crop Canvas */}
-                <div className="relative mx-auto max-w-full flex items-center justify-center">
-                  <div
-                    ref={cropStageRef}
-                    className="relative inline-block touch-none select-none overflow-hidden rounded-2xl shadow-2xl"
-                    style={{ maxHeight: "50vh" }}
-                  >
-                    <img
-                      src={draftFrame.dataUrl}
-                      alt="Captured frame for cropping"
-                      className="block max-h-[50vh] w-auto object-contain select-none"
-                      draggable={false}
-                    />
-                    <svg
-                      viewBox="0 0 100 100"
-                      preserveAspectRatio="none"
-                      className="pointer-events-none absolute inset-0 h-full w-full"
+                {/* Detection Status Pills Row (matches reference screenshot) */}
+                {!cameraError && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 pointer-events-none">
+                    <div
+                      className={cn(
+                        "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold backdrop-blur-md border shadow-md transition-colors",
+                        edgeDetected
+                          ? "bg-[#064E3B]/75 border-[#10B981]/50 text-emerald-100"
+                          : "bg-[#0F172A]/75 border-white/15 text-white/85",
+                      )}
                     >
-                      <path
-                        d={maskHolePath(draftQuad)}
-                        fill="rgba(5, 8, 20, 0.56)"
-                        fillRule="evenodd"
-                      />
-                      <polygon
-                        points={quadPointsString(draftQuad)}
-                        fill="rgba(56, 189, 248, 0.08)"
-                        stroke="#38BDF8"
-                        strokeWidth="0.7"
-                      />
-                    </svg>
-
-                    {draftQuad.map((pt, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onPointerDown={(ev) => {
-                          ev.preventDefault();
-                          setDraggingCorner(idx);
-                        }}
-                        aria-label={`Corner handle ${idx + 1}`}
-                        style={{
-                          left: `${pt.x * 100}%`,
-                          top: `${pt.y * 100}%`,
-                        }}
+                      <span
                         className={cn(
-                          "absolute -translate-x-1/2 -translate-y-1/2 h-7 w-7 rounded-full border-2 border-white bg-sky-500 shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing transition-transform",
-                          draggingCorner === idx && "scale-125 bg-fuchsia-500",
+                          "h-2 w-2 rounded-full",
+                          edgeDetected ? "bg-[#34D399]" : "bg-white/50 animate-pulse",
                         )}
-                      >
-                        <span className="h-2 w-2 rounded-full bg-white" />
-                      </button>
-                    ))}
+                      />
+                      {edgeDetected ? "Document detected" : "Point at document or card"}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11.5px] font-medium bg-[#0F172A]/75 border border-white/15 text-white/85 backdrop-blur-md shadow-md">
+                      <Sparkles className="h-3.5 w-3.5 text-[#60A5FA]" />
+                      {edgeDetected ? "Keep your device steady" : "Smart auto-outline active"}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right-Side Quick Controls (Flash + Switch Camera, matching reference) */}
+              {!cameraError && (
+                <div className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void toggleTorch()}
+                    aria-label="Toggle flash"
+                    title="Flash"
+                    className={cn(
+                      "flex h-10 w-10 items-center justify-center rounded-full backdrop-blur-xl border transition-all shadow-lg",
+                      torchOn
+                        ? "bg-amber-500/80 border-amber-300 text-white"
+                        : "bg-[#0F172A]/75 border-white/15 text-white/90 hover:bg-white/15",
+                    )}
+                  >
+                    <Zap className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFacingMode((m) => (m === "environment" ? "user" : "environment"))}
+                    aria-label="Switch camera"
+                    title="Switch camera"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0F172A]/75 backdrop-blur-xl border border-white/15 text-white/90 hover:bg-white/15 transition-all shadow-lg"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom Region: Auto-Capture Countdown Pill + Frosted Dock */}
+              <div className="relative z-20 px-3 sm:px-4 pb-[max(12px,env(safe-area-inset-bottom))] space-y-3">
+                {/* Auto-Capture Pill */}
+                {cameraReady && edgeDetected && stableFrames >= 2 && (
+                  <div className="flex justify-center pointer-events-none">
+                    <div className="inline-flex items-center gap-2.5 rounded-full bg-[#0F172A]/82 backdrop-blur-xl border border-white/15 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+                      <ScanLine className="h-3.5 w-3.5 text-[#60A5FA]" />
+                      <span>Auto-capture in</span>
+                      <div className="relative flex h-6 w-6 items-center justify-center">
+                        <svg className="h-6 w-6 -rotate-90" viewBox="0 0 28 28">
+                          <circle
+                            cx="14"
+                            cy="14"
+                            r="11"
+                            fill="none"
+                            stroke="rgba(255,255,255,0.2)"
+                            strokeWidth="2.5"
+                          />
+                          <circle
+                            cx="14"
+                            cy="14"
+                            r="11"
+                            fill="none"
+                            stroke="#60A5FA"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeDasharray={2 * Math.PI * 11}
+                            strokeDashoffset={(1 - autoCapProgress) * (2 * Math.PI * 11)}
+                            className="transition-all duration-100"
+                          />
+                        </svg>
+                        <span className="absolute font-mono text-[9.5px] font-bold">
+                          {autoCapSecondsLeft}s
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Frosted Bottom Action Dock (symmetric 5-slot grid keeps Capture strictly dead-center) */}
+                <div className="rounded-3xl bg-slate-950/80 backdrop-blur-xl border border-white/15 px-3 sm:px-5 pt-3.5 pb-3 shadow-2xl space-y-3">
+                  <div className="grid grid-cols-[1fr_1fr_auto_1fr_1fr] items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex flex-col items-center justify-center gap-1 py-1 text-white/85 hover:text-white transition-colors"
+                    >
+                      <ImagePlus className="h-5 w-5" />
+                      <span className="text-[11px] font-medium">Import</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void toggleTorch()}
+                      className={cn(
+                        "flex flex-col items-center justify-center gap-1 py-1 transition-colors",
+                        torchOn ? "text-amber-300" : "text-white/85 hover:text-white",
+                      )}
+                    >
+                      <Zap className="h-5 w-5" />
+                      <span className="text-[11px] font-medium">Flash</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCapturePhoto()}
+                      disabled={!cameraReady}
+                      aria-label="Capture slide"
+                      className="flex flex-col items-center justify-center gap-1 px-2 -mt-2 disabled:opacity-45"
+                    >
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full border-[3.5px] border-white bg-[#2563EB] text-white shadow-[0_0_24px_rgba(37,99,235,0.65)] transition-transform active:scale-95">
+                        <Camera className="h-6 w-6" />
+                      </span>
+                      <span className="text-[11px] font-semibold text-white">Capture</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFacingMode((m) => (m === "environment" ? "user" : "environment"))}
+                      className="flex flex-col items-center justify-center gap-1 py-1 text-white/85 hover:text-white transition-colors"
+                    >
+                      <RefreshCw className="h-5 w-5" />
+                      <span className="text-[11px] font-medium">Switch</span>
+                    </button>
+
+                    <div className="flex items-center justify-center">
+                      {slides.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setStage("deck")}
+                          className="flex flex-col items-center justify-center gap-1 py-1 text-[#60A5FA] hover:text-white transition-colors"
+                        >
+                          <Check className="h-5 w-5" />
+                          <span className="text-[11px] font-semibold">Done ({slides.length})</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Auto-Enhance Toggle Sub-row */}
+                  <div className="flex items-center justify-between rounded-2xl bg-white/6 border border-white/8 px-3.5 py-2">
+                    <div className="flex items-center gap-2 text-xs text-white/90 font-medium">
+                      <Wand2 className="h-4 w-4 text-[#60A5FA]" />
+                      <span>Auto-enhance (OCR Crisp) {autoEnhance ? "enabled" : "off"}</span>
+                    </div>
+                    <Switch
+                      checked={autoEnhance}
+                      onCheckedChange={setAutoEnhance}
+                      aria-label="Toggle auto-enhance OCR filter"
+                    />
                   </div>
                 </div>
+              </div>
+            </motion.div>
+          )}
 
-                {/* Scan Enhancement Filter Chips */}
+          {stage === "crop" && draftFrame && (
+            <motion.div
+              key="crop-stage"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex-1 flex flex-col justify-between overflow-hidden bg-slate-950 p-4 pt-[max(14px,env(safe-area-inset-top))] pb-[max(14px,env(safe-area-inset-bottom))] gap-3"
+            >
+              {/* Crop Header */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-white/85 font-medium">
+                  <Crop className="h-4 w-4 text-[#60A5FA]" />
+                  <DialogTitle className="text-sm font-bold text-white">
+                    Adjust Corners &amp; OCR Clarity
+                  </DialogTitle>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setDraftRotation((r) => (r + 90) % 360)}
+                    className="h-8 rounded-full text-white/85 hover:bg-white/10 text-xs"
+                  >
+                    <RotateCw className="h-3.5 w-3.5 mr-1" />
+                    Rotate
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setDraftQuad(DEFAULT_GUIDE_QUAD)}
+                    className="h-8 rounded-full text-white/85 hover:bg-white/10 text-xs"
+                  >
+                    Reset
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenChange(false)}
+                    aria-label="Close scanner"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Interactive Corner Crop Area */}
+              <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+                <div
+                  ref={cropStageRef}
+                  className="relative inline-block max-h-full touch-none select-none overflow-hidden rounded-2xl shadow-2xl"
+                >
+                  <img
+                    src={draftFrame.dataUrl}
+                    alt="Captured frame for corner alignment"
+                    className="block max-h-[54dvh] sm:max-h-[48vh] w-auto object-contain select-none"
+                    draggable={false}
+                  />
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 h-full w-full"
+                  >
+                    <path d={maskHolePath(draftQuad)} fill="rgba(5, 8, 20, 0.56)" fillRule="evenodd" />
+                    <polygon
+                      points={quadPointsString(draftQuad)}
+                      fill="rgba(96, 165, 250, 0.08)"
+                      stroke="#60A5FA"
+                      strokeWidth="0.7"
+                    />
+                  </svg>
+
+                  {draftQuad.map((pt, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onPointerDown={(ev) => {
+                        ev.preventDefault();
+                        setDraggingCorner(idx);
+                      }}
+                      aria-label={`Corner handle ${idx + 1}`}
+                      style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                      className={cn(
+                        "absolute -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full border-2 border-white bg-[#2563EB] shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing transition-transform",
+                        draggingCorner === idx && "scale-125 bg-[#E11D97]",
+                      )}
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full bg-white" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Filter Chips + Actions */}
+              <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Wand2 className="h-3.5 w-3.5 text-fuchsia-400 mr-1" />
+                  <Wand2 className="h-3.5 w-3.5 text-[#60A5FA] mr-1" />
                   {FILTER_LABELS.map((f) => (
                     <button
                       key={f.id}
@@ -843,7 +1056,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                       className={cn(
                         "rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all",
                         draftFilter === f.id
-                          ? "bg-gradient-to-r from-blue-500 to-fuchsia-500 text-white shadow-md"
+                          ? "bg-[#2563EB] text-white shadow-md"
                           : "bg-white/10 text-white/75 hover:bg-white/20",
                       )}
                     >
@@ -852,8 +1065,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                   ))}
                 </div>
 
-                {/* Action Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                   <Button
                     type="button"
                     variant="ghost"
@@ -874,125 +1086,224 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                       onClick={() => void commitCroppedSlide(true)}
                       className="rounded-full font-semibold"
                     >
-                      {warping ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Plus className="h-4 w-4 mr-1.5" />}
-                      Save &amp; Next Slide
+                      {warping ? (
+                        <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                      ) : (
+                        <Plus className="h-4 w-4 mr-1.5" />
+                      )}
+                      Next Page
                     </Button>
                     <Button
                       type="button"
                       disabled={warping}
                       onClick={() => void commitCroppedSlide(false)}
-                      className="rounded-full bg-gradient-to-r from-blue-600 to-fuchsia-600 text-white font-semibold"
+                      className="rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold"
                     >
-                      {warping ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Check className="h-4 w-4 mr-1.5" />}
-                      {editingSlideId ? "Update & Review" : "Crop & Submit"}
+                      {warping ? (
+                        <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                      ) : (
+                        <Check className="h-4 w-4 mr-1.5" />
+                      )}
+                      {editingSlideId ? "Update Slide" : "Crop & Review"}
                     </Button>
                   </div>
                 </div>
-              </motion.div>
-            )}
+              </div>
+            </motion.div>
+          )}
 
-            {stage === "deck" && (
-              <motion.div
-                key="deck-stage"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="p-5 sm:p-6 space-y-5 bg-card text-foreground"
-              >
-                {/* Captured Slides Grid */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-bold">
-                      Aligned Slides ({slides.length})
+          {stage === "deck" && (
+            <motion.div
+              key="deck-stage"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="flex-1 flex flex-col overflow-hidden bg-card text-foreground"
+            >
+              {/* Deck Header */}
+              <div className="flex items-center justify-between gap-3 px-5 py-4 pt-[max(14px,env(safe-area-inset-top))] border-b border-border/60 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white">
+                    <ScanLine className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <DialogTitle className="text-base font-bold text-foreground">
+                      Prepared Document ({slides.length})
+                    </DialogTitle>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {ocrPendingCount > 0
+                        ? `Extracting OCR text (${ocrPendingCount} remaining)…`
+                        : combinedOcrText
+                          ? "OCR text extracted — searchable PDF / editable DOCX ready"
+                          : "Perspective-cropped slides ready for SRGEC"}
                     </p>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="rounded-full h-8 text-xs"
-                      >
-                        <ImagePlus className="h-3.5 w-3.5 mr-1" />
-                        Add Image
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => setStage("camera")}
-                        className="rounded-full h-8 text-xs bg-blue-600 text-white hover:bg-blue-700"
-                      >
-                        <Camera className="h-3.5 w-3.5 mr-1" />
-                        Click More Pictures
-                      </Button>
-                    </div>
                   </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenChange(false)}
+                  aria-label="Close scanner"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-secondary hover:bg-secondary/80 text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-                  {slides.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-                      No slides yet. Click &ldquo;Click More Pictures&rdquo; to scan documents or cards.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-60 overflow-y-auto pr-1">
-                      {slides.map((slide, idx) => (
-                        <div
-                          key={slide.id}
-                          className="group relative rounded-2xl border border-border/80 bg-secondary/30 p-2 flex flex-col gap-2"
-                        >
-                          <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
-                            <img
-                              src={slide.warpedDataUrl}
-                              alt={`Scanned slide ${idx + 1}`}
-                              className="h-full w-full object-contain"
-                            />
-                            <span className="absolute top-1.5 left-1.5 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white">
-                              #{idx + 1}
+              {/* Scrollable Deck Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-bold">Slides ({slides.length})</p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="rounded-full h-8 text-xs"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 mr-1" />
+                      Add Image
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setStage("camera")}
+                      className="rounded-full h-8 text-xs bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+                    >
+                      <Camera className="h-3.5 w-3.5 mr-1" />
+                      Capture More
+                    </Button>
+                  </div>
+                </div>
+
+                {slides.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
+                    No slides captured yet. Tap &ldquo;Capture More&rdquo; to scan a document.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {slides.map((slide, idx) => (
+                      <div
+                        key={slide.id}
+                        className="group relative rounded-2xl border border-border/80 bg-secondary/30 p-2 flex flex-col gap-2"
+                      >
+                        <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
+                          <img
+                            src={slide.warpedDataUrl}
+                            alt={`Scanned slide ${idx + 1}`}
+                            className="h-full w-full object-contain"
+                          />
+                          <span className="absolute top-1.5 left-1.5 rounded-full bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-white">
+                            #{idx + 1}
+                          </span>
+                          {slide.ocrStatus === "pending" ? (
+                            <span className="absolute bottom-1.5 right-1.5 rounded-full bg-[#2563EB]/90 px-2 py-0.5 text-[9.5px] font-semibold text-white inline-flex items-center gap-1">
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" /> OCR
                             </span>
+                          ) : slide.ocrText ? (
+                            <span className="absolute bottom-1.5 right-1.5 rounded-full bg-[#10B981]/90 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                              OCR Ready
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => moveSlide(idx, -1)}
+                              disabled={idx === 0}
+                              className="rounded-lg p-1 text-muted-foreground hover:bg-secondary disabled:opacity-30"
+                              title="Move earlier"
+                            >
+                              <ChevronLeft className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveSlide(idx, 1)}
+                              disabled={idx === slides.length - 1}
+                              className="rounded-lg p-1 text-muted-foreground hover:bg-secondary disabled:opacity-30"
+                              title="Move later"
+                            >
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <div className="flex items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => moveSlide(idx, -1)}
-                                disabled={idx === 0}
-                                className="rounded-lg p-1 text-muted-foreground hover:bg-secondary disabled:opacity-30"
-                                title="Move earlier"
-                              >
-                                <ChevronLeft className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveSlide(idx, 1)}
-                                disabled={idx === slides.length - 1}
-                                className="rounded-lg p-1 text-muted-foreground hover:bg-secondary disabled:opacity-30"
-                                title="Move later"
-                              >
-                                <ChevronRight className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => void reEditSlide(slide)}
-                                className="rounded-lg px-2 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-500/10"
-                              >
-                                Re-crop
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeSlide(slide.id)}
-                                className="rounded-lg p-1 text-destructive hover:bg-destructive/10"
-                                title="Delete slide"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void reEditSlide(slide)}
+                              className="rounded-lg px-2 py-1 text-[11px] font-medium text-[#2563EB] hover:bg-blue-500/10"
+                            >
+                              Re-crop
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeSlide(slide.id)}
+                              className="rounded-lg p-1 text-destructive hover:bg-destructive/10"
+                              title="Delete slide"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
-                      ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* OCR Extracted Text Viewer + Copy */}
+                {slides.length > 0 && (
+                  <div className="rounded-2xl border border-border/80 bg-secondary/25 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOcrExpanded((v) => !v)}
+                        className="text-xs font-bold text-foreground inline-flex items-center gap-1.5"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
+                        Extracted OCR Text ({combinedOcrText ? `${combinedOcrText.length} chars` : ocrPendingCount > 0 ? "Scanning…" : "None detected"})
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {combinedOcrText && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(combinedOcrText);
+                              toast.success("Extracted OCR text copied");
+                            }}
+                            className="h-7 rounded-lg text-[11px]"
+                          >
+                            <Copy className="h-3 w-3 mr-1" />
+                            Copy Text
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setOcrExpanded((v) => !v)}
+                          className="h-7 rounded-lg text-[11px]"
+                        >
+                          {ocrExpanded ? "Hide" : "View"}
+                        </Button>
+                      </div>
                     </div>
-                  )}
-                </div>
+                    {ocrExpanded && (
+                      <Textarea
+                        readOnly
+                        rows={4}
+                        value={
+                          combinedOcrText ||
+                          (ocrPendingCount > 0
+                            ? "Recognizing text from scanned image…"
+                            : "No readable text found in capture.")
+                        }
+                        className="text-xs bg-background resize-none"
+                      />
+                    )}
+                  </div>
+                )}
 
                 {/* Output Format Selector */}
                 <div className="space-y-2">
@@ -1010,13 +1321,13 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                           className={cn(
                             "rounded-2xl border p-3 text-left transition-all",
                             active
-                              ? "border-blue-500 bg-blue-500/10 shadow-sm ring-1 ring-blue-500/40"
+                              ? "border-[#2563EB] bg-blue-500/10 shadow-sm ring-1 ring-blue-500/40"
                               : "border-border/70 bg-secondary/30 hover:bg-secondary/60",
                           )}
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-bold">{fmt.label}</span>
-                            <FileText className={cn("h-4 w-4", active ? "text-blue-600" : "text-muted-foreground")} />
+                            <FileText className={cn("h-4 w-4", active ? "text-[#2563EB]" : "text-muted-foreground")} />
                           </div>
                           <p className="mt-1 text-[10px] text-muted-foreground">{fmt.desc}</p>
                         </button>
@@ -1025,7 +1336,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                   </div>
                 </div>
 
-                {/* Document Title + Sender Username */}
+                {/* Filename + Username */}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label htmlFor="scan-doc-title" className="text-xs font-semibold text-foreground">
@@ -1036,7 +1347,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                       value={docTitle}
                       onChange={(e) => setDocTitle(e.target.value)}
                       placeholder="Assignment_Scan"
-                      className="h-11 rounded-2xl"
+                      className="h-11 rounded-xl"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1048,7 +1359,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                       value={senderName}
                       onChange={(e) => setSenderName(e.target.value)}
                       placeholder="Enter your unique username"
-                      className="h-11 rounded-2xl"
+                      className="h-11 rounded-xl"
                     />
                   </div>
                 </div>
@@ -1057,48 +1368,49 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
                   <div className="rounded-2xl border border-blue-500/30 bg-blue-500/5 p-3 space-y-2">
                     <div className="flex justify-between text-xs font-medium">
                       <span>Sending scanned document to SRGEC…</span>
-                      <span className="text-blue-600 font-bold">{transferProgress.progress}%</span>
+                      <span className="text-[#2563EB] font-bold">{transferProgress.progress}%</span>
                     </div>
                     <Progress value={transferProgress.progress} className="h-2" />
                   </div>
                 )}
+              </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-border/60">
-                  {onAttachFiles && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={submitting || slides.length === 0}
-                      onClick={() => void handleSubmit("attach")}
-                      className="rounded-full h-11 px-5"
-                    >
-                      <Sparkles className="h-4 w-4 mr-1.5" />
-                      Add to Send Box
-                    </Button>
-                  )}
+              {/* Sticky Footer Action Bar */}
+              <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5 pb-[max(14px,env(safe-area-inset-bottom))] border-t border-border/60 bg-card shrink-0">
+                {onAttachFiles && (
                   <Button
                     type="button"
-                    disabled={submitting || transferProgress.active || slides.length === 0}
-                    onClick={() => void handleSubmit("send")}
-                    className="rounded-lg h-10 px-5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold"
+                    variant="outline"
+                    disabled={submitting || slides.length === 0}
+                    onClick={() => void handleSubmit("attach")}
+                    className="rounded-full h-10 px-4 text-xs font-semibold"
                   >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                        Preparing &amp; Sending…
-                      </>
-                    ) : (
-                      <>
-                        <Send className="h-4 w-4 mr-2" />
-                        Submit &amp; Send {outputFormat.toUpperCase()} to SRGEC
-                      </>
-                    )}
+                    <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                    Add to Send Box
                   </Button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+                )}
+                <Button
+                  type="button"
+                  disabled={submitting || transferProgress.active || slides.length === 0}
+                  onClick={() => void handleSubmit("send")}
+                  className="rounded-full h-10 px-5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                      Preparing…
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4 mr-1.5" />
+                      Send {outputFormat.toUpperCase()} to SRGEC
+                    </>
+                  )}
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </DialogContent>
     </Dialog>
   );

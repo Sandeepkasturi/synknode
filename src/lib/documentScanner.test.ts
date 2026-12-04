@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { detectDocumentQuad, orderQuadPoints, solveHomography } from "./documentScanner";
+import {
+  computeVisibleVideoCrop,
+  detectDocumentQuad,
+  orderQuadPoints,
+  solveHomography,
+} from "./documentScanner";
 
 function makeSyntheticCardImage(w = 200, h = 150) {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -134,5 +139,50 @@ describe("document scanner edge detection and homography", () => {
     expect(mapPt(W, 0).x).toBeCloseTo(520, 3);
     expect(mapPt(W, H).y).toBeCloseTo(410, 3);
     expect(mapPt(0, H).x).toBeCloseTo(95, 3);
+  });
+
+  test("ignores internal dark horizontal text lines inside paper and locks onto outer border", () => {
+    const w = 220;
+    const h = 160;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      data[i * 4] = 58;
+      data[i * 4 + 1] = 44;
+      data[i * 4 + 2] = 36;
+      data[i * 4 + 3] = 255;
+    }
+    // White page [44..176] x [20..140]
+    for (let y = 20; y <= 140; y++) {
+      for (let x = 44; x <= 176; x++) {
+        const i = (y * w + x) * 4;
+        data[i] = 246;
+        data[i + 1] = 247;
+        data[i + 2] = 250;
+      }
+    }
+    // Strong internal resume text/divider bars inside page
+    for (const barY of [48, 72, 96, 118]) {
+      for (let y = barY; y < barY + 2; y++) {
+        for (let x = 58; x <= 162; x++) {
+          const i = (y * w + x) * 4;
+          data[i] = 30;
+          data[i + 1] = 35;
+          data[i + 2] = 45;
+        }
+      }
+    }
+
+    const res = detectDocumentQuad({ width: w, height: h, data } as unknown as ImageData);
+    expect(res.detected).toBe(true);
+    expect(res.quad[0].y).toBeLessThan(0.18);
+    expect(res.quad[2].y).toBeGreaterThan(0.82);
+  });
+
+  test("computes object-cover visible video crop cleanly for mobile portrait viewports", () => {
+    // 1920x1080 landscape stream displayed inside 390x844 portrait screen
+    const crop = computeVisibleVideoCrop(1920, 1080, 390, 844);
+    expect(crop.sh).toBe(1080);
+    expect(Math.round(crop.sw)).toBe(Math.round(1080 * (390 / 844)));
+    expect(crop.sx).toBeGreaterThan(600);
   });
 });
