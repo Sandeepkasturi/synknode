@@ -6,10 +6,9 @@ import {
   Building2,
   ScanLine,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { SenderForm } from "./sender/SenderForm";
 import { ReceiverPanel } from "./receiver/ReceiverPanel";
-import { SenderQueue } from "./sender/SenderQueue";
 import { useScanner } from "@/context/ScannerContext";
 import { cn } from "@/lib/utils";
 
@@ -127,7 +126,7 @@ export const MainTabs: React.FC = () => {
         <div
           id="transfer-workspace-panel"
           ref={workspacePanelRef}
-          className="lg:col-span-7 lg:row-span-2 min-w-0 scroll-mt-20"
+          className="lg:col-span-7 min-w-0 scroll-mt-20"
         >
           <div
             className={cn(
@@ -146,22 +145,6 @@ export const MainTabs: React.FC = () => {
             </div>
 
             {direction === "send" ? <SenderForm /> : <ReceiverPanel />}
-          </div>
-        </div>
-
-        {/* Bottom-Left Block: Latest SRGEC Activities */}
-        <div className="lg:col-span-5 min-w-0">
-          <div className="surface-card p-4 sm:p-5 space-y-3 min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-foreground">Latest SRGEC activities</h2>
-              <Link
-                to="/?view=activity"
-                className="text-xs font-semibold text-[#2563EB] hover:underline"
-              >
-                See all
-              </Link>
-            </div>
-            <SenderQueue limit={3} />
           </div>
         </div>
       </div>
