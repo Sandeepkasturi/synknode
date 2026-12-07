@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { safeLocalGet, safeLocalRemove, safeLocalSet } from "@/lib/safeRuntime";
 import { toast } from "sonner";
 import {
   AccessScope,
@@ -35,7 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const storedUser = localStorage.getItem("synknode_user");
+    const storedUser = safeLocalGet("synknode_user");
     if (storedUser) {
       try {
         const parsed = JSON.parse(storedUser) as AppUser;
@@ -44,7 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           accessScope: parsed.accessScope ?? "receiver",
         });
       } catch {
-        localStorage.removeItem("synknode_user");
+        safeLocalRemove("synknode_user");
       }
     }
     setIsLoading(false);
@@ -69,7 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           accessScope: "analytics",
         };
         setUser(appUser);
-        localStorage.setItem("synknode_user", JSON.stringify(appUser));
+        safeLocalSet("synknode_user", JSON.stringify(appUser));
         return { error: null, accessScope: "analytics" };
       }
 
@@ -94,7 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       setUser(appUser);
-      localStorage.setItem("synknode_user", JSON.stringify(appUser));
+      safeLocalSet("synknode_user", JSON.stringify(appUser));
 
       return { error: null, accessScope: "receiver" };
     } catch (error: unknown) {
@@ -106,7 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           accessScope: "analytics",
         };
         setUser(appUser);
-        localStorage.setItem("synknode_user", JSON.stringify(appUser));
+        safeLocalSet("synknode_user", JSON.stringify(appUser));
         return { error: null, accessScope: "analytics" };
       }
       console.error("Error in login:", error);
@@ -117,7 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     try {
       setUser(null);
-      localStorage.removeItem("synknode_user");
+      safeLocalRemove("synknode_user");
       toast.success("Signed out successfully");
     } catch (error) {
       console.error("Error signing out:", error);

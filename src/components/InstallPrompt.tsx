@@ -3,11 +3,12 @@ import { Download, Smartphone, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { usePwaInstall } from "@/lib/pwaInstall";
+import { safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 
 const DISMISSED_KEY = "synknode-install-prompt-dismissed";
 
 export function InstallPrompt() {
-  const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISSED_KEY) === "true");
+  const [dismissed, setDismissed] = useState(() => safeLocalGet(DISMISSED_KEY) === "true");
   const {
     canOneClickInstall,
     isInstalled,
@@ -18,7 +19,7 @@ export function InstallPrompt() {
   } = usePwaInstall();
 
   const dismiss = () => {
-    localStorage.setItem(DISMISSED_KEY, "true");
+    safeLocalSet(DISMISSED_KEY, "true");
     setDismissed(true);
   };
 

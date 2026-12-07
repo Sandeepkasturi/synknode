@@ -29,11 +29,18 @@ export default defineConfig(({ mode }) => ({
     componentTagger(),
   ].filter(Boolean),
   build: {
+    target: ["es2020", "chrome87", "safari14", "edge88", "firefox88"],
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) {
-            if (id.includes("react-dom") || id.includes("react-router")) return "react-vendor";
+            if (
+              /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(
+                id,
+              )
+            ) {
+              return "react-vendor";
+            }
             if (id.includes("framer-motion")) {
               return "motion-vendor";
             }

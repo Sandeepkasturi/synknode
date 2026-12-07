@@ -35,6 +35,85 @@
 
 <body>
   <div id="root"></div>
+  <script>
+    (function () {
+      var COOLDOWN_KEY = "synknode_boot_recover";
+      var recovered = false;
+
+      function clearSwAndReload() {
+        if (recovered) return;
+        recovered = true;
+        var now = Date.now();
+        var last = 0;
+        try {
+          last = Number(sessionStorage.getItem(COOLDOWN_KEY) || "0");
+        } catch (e) {}
+
+        if (!last || now - last > 20000) {
+          try {
+            sessionStorage.setItem(COOLDOWN_KEY, String(now));
+          } catch (e) {}
+          var cleanup = Promise.resolve();
+          try {
+            if ("serviceWorker" in navigator) {
+              cleanup = cleanup.then(function () {
+                return navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                });
+              });
+            }
+            if ("caches" in window) {
+              cleanup = cleanup.then(function () {
+                return caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                });
+              });
+            }
+          } catch (e) {}
+          cleanup.finally(function () {
+            var sep = location.search ? "&" : "?";
+            location.replace(location.pathname + location.search + sep + "_v=" + now);
+          });
+          return;
+        }
+
+        var root = document.getElementById("root");
+        if (root && root.childElementCount === 0) {
+          root.innerHTML =
+            '<div style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#09090b">' +
+            '<div style="max-width:380px;width:100%;border:1px solid #e4e4e7;border-radius:16px;background:#fff;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,0.08)">' +
+            '<p style="margin:0 0 6px;font-size:12px;font-weight:700;color:#2563eb;letter-spacing:.06em;text-transform:uppercase">SynkNode</p>' +
+            '<h1 style="margin:0 0 8px;font-size:18px;font-weight:700">Page failed to finish loading</h1>' +
+            '<p style="margin:0 0 16px;font-size:14px;line-height:1.45;color:#52525b">A stale cache or slow mobile connection interrupted startup. Tap below to reload the latest version.</p>' +
+            '<button type="button" onclick="location.replace(location.pathname+location.search)" style="width:100%;height:42px;border:0;border-radius:999px;background:#2563eb;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Reload SynkNode</button>' +
+            "</div></div>";
+        }
+      }
+
+      window.addEventListener(
+        "error",
+        function (ev) {
+          var el = ev && ev.target;
+          if (!el || window.__synknodeBooted) return;
+          var src = el.src || el.href || "";
+          if (typeof src === "string" && src.indexOf("/assets/") !== -1) {
+            clearSwAndReload();
+          }
+        },
+        true
+      );
+
+      document.addEventListener("DOMContentLoaded", function () {
+        setTimeout(function () {
+          if (window.__synknodeBooted) return;
+          var root = document.getElementById("root");
+          if (root && root.childElementCount === 0) {
+            clearSwAndReload();
+          }
+        }, 6000);
+      });
+    })();
+  </script>
   <!-- IMPORTANT: DO NOT REMOVE THIS SCRIPT TAG OR THIS VERY COMMENT! -->
   <script src="https://cdn.gpteng.co/gptengineer.js" type="module"></script>
   <script type="module" src="/src/main.tsx"></script>

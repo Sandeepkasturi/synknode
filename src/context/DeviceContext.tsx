@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { safeSessionGet, safeSessionRemove, safeSessionSet } from "@/lib/safeRuntime";
 import {
   checkUsernameAvailability,
   detectDeviceLabel,
@@ -77,7 +78,7 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } else {
         // First time (or returning legacy user without registered device entry) — prompt to claim unique username
-        if (!sessionStorage.getItem(SESSION_DISMISS_KEY)) {
+        if (!safeSessionGet(SESSION_DISMISS_KEY)) {
           setOnboardingOpen(true);
         }
       }
@@ -108,7 +109,7 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [deviceLabel, refreshRegisteredDevices]);
 
   const dismissOnboardingForSession = useCallback(() => {
-    sessionStorage.setItem(SESSION_DISMISS_KEY, "1");
+    safeSessionSet(SESSION_DISMISS_KEY, "1");
     setOnboardingOpen(false);
   }, []);
 
@@ -128,7 +129,7 @@ export const DeviceProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (result.ok && result.identity) {
         setIdentity(result.identity);
         setOnboardingOpen(false);
-        sessionStorage.removeItem(SESSION_DISMISS_KEY);
+        safeSessionRemove(SESSION_DISMISS_KEY);
         await refreshRegisteredDevices();
         return { ok: true };
       }

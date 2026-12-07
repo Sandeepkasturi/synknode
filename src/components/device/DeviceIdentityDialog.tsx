@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AVATAR_OPTIONS, Avatar3D } from "@/components/Avatar3D";
 import { useDeviceIdentity } from "@/context/DeviceContext";
+import { safeLocalGet } from "@/lib/safeRuntime";
 import type { UsernameAvailabilityResult } from "@/lib/deviceRegistry";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +56,7 @@ export const DeviceIdentityDialog: React.FC<DeviceIdentityDialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const legacyName = localStorage.getItem("sender_name") || "";
+    const legacyName = safeLocalGet("sender_name") || "";
     setUsername(identity?.username || legacyName);
     setAvatarId(identity?.avatarId || "avatar-1");
     setAvailability(null);

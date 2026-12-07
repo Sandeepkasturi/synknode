@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
+import { safeLocalSet } from "@/lib/safeRuntime";
 
 export const WELCOME_STORAGE_KEY = "synknode_welcome_seen_v5";
 
@@ -67,7 +68,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   hasRegisteredDevice = true,
 }) => {
   const closeAndRemember = () => {
-    localStorage.setItem(WELCOME_STORAGE_KEY, "true");
+    safeLocalSet(WELCOME_STORAGE_KEY, "true");
     onOpenChange(false);
   };
 
@@ -75,7 +76,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) localStorage.setItem(WELCOME_STORAGE_KEY, "true");
+        if (!next) safeLocalSet(WELCOME_STORAGE_KEY, "true");
         onOpenChange(next);
       }}
     >

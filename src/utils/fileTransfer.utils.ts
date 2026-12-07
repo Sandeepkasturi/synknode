@@ -1,6 +1,7 @@
 
 import { MAX_USERS_PER_HOUR } from '../types/fileTransfer.types';
 import { validateTransferBatch } from '@/lib/transferLimits';
+import { safeLocalGet, safeLocalRemove, safeLocalSet } from '@/lib/safeRuntime';
 import { toast } from 'sonner';
 
 const BLOCKED_EXTENSIONS = new Set([
@@ -58,7 +59,7 @@ export const inspectFileSafety = async (file: File): Promise<string | null> => {
 
 // Track hourly user count in localStorage
 const getHourlyUserData = (): { users: string[]; hour: string } => {
-  const stored = localStorage.getItem('hourly_user_count');
+  const stored = safeLocalGet('hourly_user_count');
   if (stored) {
     try {
       const parsed = JSON.parse(stored);
@@ -67,7 +68,7 @@ const getHourlyUserData = (): { users: string[]; hour: string } => {
         return parsed;
       }
     } catch {
-      localStorage.removeItem('hourly_user_count');
+      safeLocalRemove('hourly_user_count');
     }
   }
   return { users: [], hour: new Date().toISOString().slice(0, 13) };
@@ -81,7 +82,7 @@ export const registerUserForHour = (userName: string): boolean => {
       return false;
     }
     current.users.push(userName);
-    localStorage.setItem('hourly_user_count', JSON.stringify(current));
+    safeLocalSet('hourly_user_count', JSON.stringify(current));
   }
   return true;
 };

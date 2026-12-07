@@ -6,6 +6,7 @@ import { sendTransferEvent, sendFailedTransferEvent } from "@/lib/servicenow";
 import { withRetry, ensureBackendAwake } from "@/lib/keepalive";
 import { validateTransferBatch } from "@/lib/transferLimits";
 import { HighSpeedUploadQueue, uploadWithProgress, type BatchProgress, type FileUploadProgress } from "@/lib/uploadEngine";
+import { safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 
 interface TransferProgress {
   active: boolean;
@@ -18,7 +19,7 @@ interface TransferProgress {
 
 export const useSenderPeer = () => {
   const [isConnected, setIsConnected] = useState(false);
-  const [senderName, setSenderName] = useState<string>(() => localStorage.getItem("sender_name") || "");
+  const [senderName, setSenderName] = useState<string>(() => safeLocalGet("sender_name") || "");
   const [transferProgress, setTransferProgress] = useState<TransferProgress>({
     active: false,
     progress: 0,
@@ -29,7 +30,7 @@ export const useSenderPeer = () => {
 
   const updateSenderName = useCallback((name: string) => {
     setSenderName(name);
-    localStorage.setItem("sender_name", name);
+    safeLocalSet("sender_name", name);
   }, []);
 
   const sendFiles = useCallback(async (files: File[], name: string) => {

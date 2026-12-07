@@ -1,3 +1,5 @@
+import { createUuid } from "@/lib/safeRuntime";
+
 export interface FileUploadProgress {
   fileId: string;
   fileName: string;
@@ -36,7 +38,7 @@ export class HighSpeedUploadQueue {
     files: File[],
     upload: (file: File, fileId: string, onBytes: (loaded: number, speed: number, eta: number) => void, track: (xhr: XMLHttpRequest) => void) => Promise<void>,
   ): Promise<void> {
-    const queue = files.map((file) => ({ file, id: crypto.randomUUID() }));
+    const queue = files.map((file) => ({ file, id: createUuid() }));
     for (const { file, id } of queue) {
       this.progressMap.set(id, {
         fileId: id,

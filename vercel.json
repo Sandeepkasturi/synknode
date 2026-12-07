@@ -4,11 +4,22 @@
     { "source": "/incoming-shares", "destination": "/index.html" },
     { "source": "/share", "destination": "/index.html" },
     { "source": "/space", "destination": "/index.html" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/((?!assets/|workbox-|sw\\.js|registerSW\\.js|manifest\\.webmanifest|google.*\\.html|robots\\.txt|.*\\.(?:js|mjs|css|png|jpg|jpeg|svg|gif|webp|ico|woff2?|ttf|wasm|json|webmanifest)$).*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
     {
       "source": "/sw.js",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+    },
+    {
+      "source": "/index.html",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+    },
+    {
+      "source": "/",
       "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
     }
   ]

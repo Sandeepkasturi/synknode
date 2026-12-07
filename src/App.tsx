@@ -15,6 +15,7 @@ import { startKeepAlive } from "@/lib/keepalive";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
 import { PortalPeekMascots } from "@/components/PortalPeekMascots";
 import { WelcomeModal, WELCOME_STORAGE_KEY } from "@/components/WelcomeModal";
+import { safeLocalGet } from "@/lib/safeRuntime";
 import Index from "./pages/Index";
 import Features from "./pages/Features";
 import About from "./pages/About";
@@ -29,7 +30,7 @@ const queryClient = new QueryClient();
 const GlobalOverlays: React.FC = () => {
   const { identity, loading, onboardingOpen, setOnboardingOpen } = useDeviceIdentity();
   const [welcomeOpen, setWelcomeOpen] = useState(
-    () => !localStorage.getItem(WELCOME_STORAGE_KEY),
+    () => !safeLocalGet(WELCOME_STORAGE_KEY),
   );
 
   useEffect(() => {

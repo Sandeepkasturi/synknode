@@ -1,5 +1,6 @@
 import { get, set } from "idb-keyval";
 import { supabase } from "@/integrations/supabase/client";
+import { createUuid, safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 
 export interface DeviceIdentity {
   deviceId: string;
@@ -85,10 +86,10 @@ export function buildUsernameSuggestions(baseRaw: string, takenLowerSet: Set<str
 }
 
 export function getOrCreateDeviceId(): string {
-  let id = localStorage.getItem(DEVICE_UUID_KEY);
+  let id = safeLocalGet(DEVICE_UUID_KEY);
   if (!id || id.length < 8) {
-    id = `dev_${crypto.randomUUID()}`;
-    localStorage.setItem(DEVICE_UUID_KEY, id);
+    id = `dev_${createUuid()}`;
+    safeLocalSet(DEVICE_UUID_KEY, id);
   }
   return id;
 }
@@ -133,7 +134,7 @@ export async function detectDeviceIpAddress(_forceRefresh = false): Promise<stri
 
 export function readStoredDeviceIdentitySync(): DeviceIdentity | null {
   try {
-    const raw = localStorage.getItem(LOCAL_IDENTITY_KEY);
+    const raw = safeLocalGet(LOCAL_IDENTITY_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DeviceIdentity;
     if (!parsed?.deviceId || !parsed?.username) return null;
@@ -149,9 +150,9 @@ export async function readStoredDeviceIdentity(): Promise<DeviceIdentity | null>
   try {
     const fromIdb = await get<DeviceIdentity>(IDB_IDENTITY_KEY);
     if (fromIdb?.deviceId && fromIdb?.username) {
-      localStorage.setItem(LOCAL_IDENTITY_KEY, JSON.stringify(fromIdb));
-      localStorage.setItem("sender_name", fromIdb.username);
-      localStorage.setItem(DEVICE_UUID_KEY, fromIdb.deviceId);
+      safeLocalSet(LOCAL_IDENTITY_KEY, JSON.stringify(fromIdb));
+      safeLocalSet("sender_name", fromIdb.username);
+      safeLocalSet(DEVICE_UUID_KEY, fromIdb.deviceId);
       return fromIdb;
     }
   } catch {
@@ -161,9 +162,9 @@ export async function readStoredDeviceIdentity(): Promise<DeviceIdentity | null>
 }
 
 export async function persistDeviceIdentityLocally(identity: DeviceIdentity): Promise<void> {
-  localStorage.setItem(LOCAL_IDENTITY_KEY, JSON.stringify(identity));
-  localStorage.setItem("sender_name", identity.username);
-  localStorage.setItem(DEVICE_UUID_KEY, identity.deviceId);
+  safeLocalSet(LOCAL_IDENTITY_KEY, JSON.stringify(identity));
+  safeLocalSet("sender_name", identity.username);
+  safeLocalSet(DEVICE_UUID_KEY, identity.deviceId);
   try {
     await set(IDB_IDENTITY_KEY, identity);
   } catch {

@@ -1,4 +1,5 @@
 import { del, get, set } from "idb-keyval";
+import { createUuid } from "@/lib/safeRuntime";
 
 export type ShareItemStatus = "pending" | "uploading" | "uploaded" | "failed";
 
@@ -29,7 +30,7 @@ const INBOX_KEY = "share-inbox-v2";
 const LEGACY_KEY = "share-inbox";
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
 
-const createId = () => crypto.randomUUID();
+const createId = () => createUuid();
 
 async function removeExpired(shares: IncomingShare[]) {
   const now = Date.now();

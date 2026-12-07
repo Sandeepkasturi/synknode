@@ -43,6 +43,7 @@ import {
 } from "@/lib/documentScanner";
 import { prepareScannedDocuments, type ScanOutputFormat } from "@/lib/documentPackager";
 import { extractOcrFromDataUrl, type OcrLineBox } from "@/lib/ocrEngine";
+import { createUuid, safeLocalGet } from "@/lib/safeRuntime";
 import { cn } from "@/lib/utils";
 
 interface CapturedSlide {
@@ -170,7 +171,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
 
   useEffect(() => {
     if (open) {
-      setSenderName(identity?.username || localStorage.getItem("sender_name") || "");
+      setSenderName(identity?.username || safeLocalGet("sender_name") || "");
       setDocTitle(`Scan_${new Date().toISOString().slice(0, 10)}`);
       captureTriggeredRef.current = false;
     } else {
@@ -483,7 +484,7 @@ export const DocumentScannerDialog: React.FC<DocumentScannerDialogProps> = ({
       const srcCanvas = await canvasFromDataUrl(draftFrame.dataUrl);
       const warped = warpDocumentFromCanvas(srcCanvas, draftQuad, draftFilter, draftRotation);
       const warpedDataUrl = warped.toDataURL("image/jpeg", 0.93);
-      const slideId = editingSlideId || crypto.randomUUID();
+      const slideId = editingSlideId || createUuid();
 
       const newSlide: CapturedSlide = {
         id: slideId,

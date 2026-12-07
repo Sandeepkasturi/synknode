@@ -19,14 +19,31 @@ type ServiceWorkerRuntime = {
 const sw = globalThis as unknown as ServiceWorkerRuntime;
 
 const INBOX_KEY = "share-inbox-v2";
+const PAGES_CACHE = "pages-v2";
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
-const createId = () => crypto.randomUUID();
+const createId = () => {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {
+    // Fall through to random v4 UUID
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
 
 sw.addEventListener("install", event => event.waitUntil(sw.skipWaiting()));
 sw.addEventListener("activate", event => event.waitUntil((async () => {
   const shares = (await get<Array<{ expiresAt: number; items?: Array<{ status: string }> }>>(INBOX_KEY)) || [];
   const active = shares.filter(share => share.expiresAt > Date.now() && share.items?.some(item => item.status !== "uploaded"));
   await set(INBOX_KEY, active);
+  if (typeof caches !== "undefined") {
+    await Promise.all([caches.delete("pages"), caches.delete(PAGES_CACHE)]);
+  }
   await sw.clients.claim();
 })()));
 
@@ -70,4 +87,21 @@ sw.addEventListener("fetch", event => {
 cleanupOutdatedCaches();
 const precacheManifest = self.__WB_MANIFEST;
 precacheAndRoute(precacheManifest.filter(entry => !String(typeof entry === "string" ? entry : entry.url).endsWith(".html")));
-registerRoute(new NavigationRoute(new NetworkFirst({ cacheName: "pages", networkTimeoutSeconds: 5 }), { denylist: [/^\/~oauth/, /^\/share-target/] }));
+registerRoute(
+  new NavigationRoute(
+    new NetworkFirst({
+      cacheName: PAGES_CACHE,
+      networkTimeoutSeconds: 3,
+      plugins: [
+        {
+          cacheWillUpdate: async ({ response }) => {
+            if (!response || !response.ok) return null;
+            const contentType = response.headers.get("content-type") || "";
+            return contentType.includes("text/html") ? response : null;
+          },
+        },
+      ],
+    }),
+    { denylist: [/^\/~oauth/, /^\/share-target/] },
+  ),
+);

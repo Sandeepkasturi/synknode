@@ -1,13 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
+import { createUuid, safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet } from "@/lib/safeRuntime";
 
 const VISITOR_KEY = "synknode_visitor_id";
 const SESSION_KEY = "synknode_session_logged";
 
 const getOrCreateVisitorId = (): string => {
-  let id = localStorage.getItem(VISITOR_KEY);
+  let id = safeLocalGet(VISITOR_KEY);
   if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(VISITOR_KEY, id);
+    id = createUuid();
+    safeLocalSet(VISITOR_KEY, id);
   }
   return id;
 };
@@ -15,8 +16,8 @@ const getOrCreateVisitorId = (): string => {
 /** Log one visit per browser session. Safe to call on every App mount. */
 export const trackVisit = async () => {
   try {
-    if (sessionStorage.getItem(SESSION_KEY)) return;
-    sessionStorage.setItem(SESSION_KEY, "1");
+    if (safeSessionGet(SESSION_KEY)) return;
+    safeSessionSet(SESSION_KEY, "1");
     const visitor_id = getOrCreateVisitorId();
     await supabase.from("site_visits").insert({
       visitor_id,

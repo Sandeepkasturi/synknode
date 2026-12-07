@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 
 type Theme = "light" | "dark";
 
@@ -28,12 +29,12 @@ function syncPwaSystemChrome(theme: Theme) {
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("synknode-theme-v2");
+    const saved = safeLocalGet("synknode-theme-v2");
     return saved === "dark" || saved === "light" ? saved : "light";
   });
 
   useEffect(() => {
-    localStorage.setItem("synknode-theme-v2", theme);
+    safeLocalSet("synknode-theme-v2", theme);
     syncPwaSystemChrome(theme);
   }, [theme]);
 

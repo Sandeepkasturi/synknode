@@ -11,6 +11,7 @@ import { addIncomingShare, associateIncomingShares, IncomingShare, readIncomingS
 import { getFileSecurityIssue } from "@/utils/fileTransfer.utils";
 import { partitionSharedFiles } from "@/lib/shareIntake";
 import { useSenderPeer } from "@/hooks/useSenderPeer";
+import { createUuid, safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return `${bytes} B`;
@@ -28,7 +29,7 @@ export default function Share() {
   const [shares, setShares] = useState<IncomingShare[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
-  const [senderName, setSenderName] = useState(() => identity?.username || localStorage.getItem("sender_name") || "");
+  const [senderName, setSenderName] = useState(() => identity?.username || safeLocalGet("sender_name") || "");
   useEffect(() => {
     if (identity?.username && !senderName) setSenderName(identity.username);
   }, [identity?.username, senderName]);
@@ -49,7 +50,7 @@ export default function Share() {
     if (!targets.length) return;
     const invalid = targets.find(({ item }) => getFileSecurityIssue({ name: item.name, type: item.type }));
     if (invalid) { toast.error(`This file type cannot be sent: ${invalid.item.name}`); return; }
-    localStorage.setItem("sender_name", name);
+    safeLocalSet("sender_name", name);
     setUploading(true);
     const succeeded = await sendFiles(targets.map(({ item }) => new File([item.blob], item.name, { type: item.type, lastModified: item.lastModified })), name);
     if (succeeded) {
@@ -64,7 +65,7 @@ export default function Share() {
     if (rejected.length) toast.error(`${rejected.length} file(s) skipped: files must be non-empty, no larger than 50 MB each, and within the 50-file limit.`);
     const valid = files.filter(file => !getFileSecurityIssue(file));
     if (valid.length !== files.length) toast.error("One or more files were blocked by safety checks");
-    if (valid.length) { await addIncomingShare({ items: valid.map(file => ({ id: crypto.randomUUID(), shareId: "", name: file.name, type: file.type || "application/octet-stream", size: file.size, lastModified: file.lastModified, blob: file, status: "pending" })) }); await refresh(); toast.success(`${valid.length} file${valid.length > 1 ? "s" : ""} added`); }
+    if (valid.length) { await addIncomingShare({ items: valid.map(file => ({ id: createUuid(), shareId: "", name: file.name, type: file.type || "application/octet-stream", size: file.size, lastModified: file.lastModified, blob: file, status: "pending" })) }); await refresh(); toast.success(`${valid.length} file${valid.length > 1 ? "s" : ""} added`); }
     event.target.value = "";
   };
 

@@ -1,33 +1,20 @@
 /**
  * ServiceNow Performance Analytics Webhook Integration Client for SynkNode
  */
-
-// Helper to generate UUIDs
-function generateUUID(): string {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-        return crypto.randomUUID();
-    }
-    // Fallback uuid generator
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-        var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-    });
-}
+import { createUuid, safeSessionGet, safeSessionSet } from "@/lib/safeRuntime";
 
 // Session & Visit management
 const sessionId = (() => {
     const KEY = 'synknode_session_id';
-    let id = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(KEY) : null;
+    let id = safeSessionGet(KEY);
     if (!id) {
-        id = generateUUID();
-        if (typeof sessionStorage !== 'undefined') {
-            sessionStorage.setItem(KEY, id);
-        }
+        id = createUuid();
+        safeSessionSet(KEY, id);
     }
     return id;
 })();
 
-const visitId = generateUUID(); // Unique per page load/mount
+const visitId = createUuid(); // Unique per page load/mount
 
 // Queue management for offline mode
 interface QueueEntry {

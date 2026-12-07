@@ -22,6 +22,7 @@ import { Avatar3D } from "@/components/Avatar3D";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
 import { SenderFeedbackCampaign } from "@/components/feedback/SenderFeedbackCampaign";
 import { registerUserForHour, validateFiles } from "@/utils/fileTransfer.utils";
+import { safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 import { cn } from "@/lib/utils";
 
 const CircularProgressRing: React.FC<{ percent: number }> = ({ percent }) => {
@@ -66,7 +67,7 @@ export const SenderForm: React.FC = () => {
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [name, setName] = useState<string>(
-    () => identity?.username || localStorage.getItem("sender_name") || "",
+    () => identity?.username || safeLocalGet("sender_name") || "",
   );
   const [checkingName, setCheckingName] = useState(false);
   const [completedTransfers, setCompletedTransfers] = useState(0);
@@ -155,7 +156,7 @@ export const SenderForm: React.FC = () => {
       return;
     }
 
-    localStorage.setItem("sender_name", cleanName);
+    safeLocalSet("sender_name", cleanName);
 
     try {
       await sendFiles(selectedFiles, cleanName);

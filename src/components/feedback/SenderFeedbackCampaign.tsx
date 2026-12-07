@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet } from '@/lib/safeRuntime';
 import { toast } from 'sonner';
 
 const START = new Date('2026-10-01T00:00:00+05:30');
@@ -77,17 +78,17 @@ export const SenderFeedbackCampaign = ({ completedTransfers }: Props) => {
   const now = new Date();
   const active = now >= START && now <= END;
   const [open, setOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(() => localStorage.getItem(STORAGE_KEY) === 'submitted');
+  const [submitted, setSubmitted] = useState(() => safeLocalGet(STORAGE_KEY) === 'submitted');
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [submitting, setSubmitting] = useState(false);
 
   // Show the survey only after the user has actually used the platform (finished a send).
   useEffect(() => {
     if (!active || submitted || completedTransfers === 0) return;
-    if (sessionStorage.getItem(`${STORAGE_KEY}-seen`)) return;
+    if (safeSessionGet(`${STORAGE_KEY}-seen`)) return;
     const timer = window.setTimeout(() => {
       setOpen(true);
-      sessionStorage.setItem(`${STORAGE_KEY}-seen`, 'true');
+      safeSessionSet(`${STORAGE_KEY}-seen`, 'true');
     }, 800);
     return () => window.clearTimeout(timer);
   }, [active, submitted, completedTransfers]);
@@ -125,7 +126,7 @@ export const SenderFeedbackCampaign = ({ completedTransfers }: Props) => {
       toast.error('We could not save your feedback. Please try again.');
       return;
     }
-    localStorage.setItem(STORAGE_KEY, 'submitted');
+    safeLocalSet(STORAGE_KEY, 'submitted');
     setSubmitted(true);
     setOpen(false);
     toast.success('Thank you — your feedback will shape SynkNode.');
