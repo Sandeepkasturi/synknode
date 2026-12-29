@@ -47,3 +47,8 @@
 - [ ] Apply settings and feedback tables with public submission/read-only settings and admin-only management
 - [ ] Assign Executive Admin access to the requested signed-in account
 - [ ] Verify access rules and realtime publication
+
+## Transfer success ratings (Dec 29)
+- [ ] Ask the sender for a 1–5-star rating after a successful upload
+- [ ] Save the rating with the sender username and show totals, average, distribution, and recent entries in the Executive Dashboard
+- [ ] Verify sender submission, admin-only visibility, and mobile/desktop presentation

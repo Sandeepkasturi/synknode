@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import {
   CheckCircle2,
@@ -21,8 +21,9 @@ import { useScanner } from "@/context/ScannerContext";
 import { Avatar3D } from "@/components/Avatar3D";
 import { DeviceIdentityDialog } from "@/components/device/DeviceIdentityDialog";
 import { SenderFeedbackCampaign } from "@/components/feedback/SenderFeedbackCampaign";
+import { TransferRatingPrompt } from "@/components/feedback/TransferRatingPrompt";
 import { registerUserForHour, validateFiles } from "@/utils/fileTransfer.utils";
-import { safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
+import { createUuid, safeLocalGet, safeLocalSet } from "@/lib/safeRuntime";
 import { cn } from "@/lib/utils";
 
 const CircularProgressRing: React.FC<{ percent: number }> = ({ percent }) => {
@@ -74,6 +75,10 @@ export const SenderForm: React.FC = () => {
   const [identityDialogOpen, setIdentityDialogOpen] = useState(false);
   const { sendFiles, transferProgress, cancelTransfer } = useSenderPeer();
   const [receipt, setReceipt] = useState<{ files: File[]; date: Date } | null>(null);
+  const [ratingOpen, setRatingOpen] = useState(false);
+  const [ratingPrompt, setRatingPrompt] = useState<{ username: string; transferReference: string } | null>(null);
+  const activeTransferRef = useRef<{ username: string; transferReference: string } | null>(null);
+  const handledTransferRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (identity?.username) {
@@ -92,9 +97,14 @@ export const SenderForm: React.FC = () => {
 
   useEffect(() => {
     if (transferProgress.status !== "completed") return;
+    const completedTransfer = activeTransferRef.current;
+    if (!completedTransfer || completedTransfer.transferReference === handledTransferRef.current) return;
+    handledTransferRef.current = completedTransfer.transferReference;
     setReceipt({ files: selectedFiles, date: new Date() });
     setSelectedFiles([]);
     setCompletedTransfers((count) => count + 1);
+    setRatingPrompt(completedTransfer);
+    setRatingOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transferProgress.status]);
 
@@ -158,9 +168,17 @@ export const SenderForm: React.FC = () => {
 
     safeLocalSet("sender_name", cleanName);
 
+    const transfer = { username: cleanName, transferReference: createUuid() };
+    activeTransferRef.current = transfer;
     try {
-      await sendFiles(selectedFiles, cleanName);
+      const succeeded = await sendFiles(selectedFiles, cleanName);
+      if (!succeeded && activeTransferRef.current?.transferReference === transfer.transferReference) {
+        activeTransferRef.current = null;
+      }
     } catch (error) {
+      if (activeTransferRef.current?.transferReference === transfer.transferReference) {
+        activeTransferRef.current = null;
+      }
       console.error("Send failed:", error);
     }
   };
@@ -177,6 +195,12 @@ export const SenderForm: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <TransferRatingPrompt
+        open={ratingOpen}
+        onOpenChange={setRatingOpen}
+        username={ratingPrompt?.username || ""}
+        transferReference={ratingPrompt?.transferReference || ""}
+      />
       <DeviceIdentityDialog
         open={identityDialogOpen}
         onOpenChange={setIdentityDialogOpen}

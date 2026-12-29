@@ -50,6 +50,13 @@
       "when": 1796301660257,
       "tag": "0006_secure_app_settings_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798569234564,
+      "tag": "0007_add_transfer_ratings_dashboard",
+      "breakpoints": true
     }
   ]
 }

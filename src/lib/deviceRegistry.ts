@@ -181,27 +181,7 @@ async function gatherTakenUsernamesFallback(candidateLower: string, ownDeviceId?
   let taken = false;
   let reason = "Username is available!";
 
-  // Try registered_devices table directly in case RPC is missing
-  try {
-    const { data, error } = await supabase
-      .from("registered_devices")
-      .select("device_id, username");
-    if (!error && data) {
-      for (const row of data) {
-        const lower = (row.username || "").trim().toLowerCase();
-        if (!lower) continue;
-        takenSet.add(lower);
-        if (lower === candidateLower && row.device_id !== ownDeviceId) {
-          taken = true;
-          reason = "This username is already registered to another device.";
-        }
-      }
-    }
-  } catch {
-    // Table may not exist yet before migration
-  }
-
-  // Also inspect authorized_receivers and active pending_transfers
+  // Check the existing receiver and queue records; registered_devices is not part of this project's schema.
   const [authRes, pendingRes] = await Promise.all([
     supabase.from("authorized_receivers").select("username"),
     supabase.from("pending_transfers").select("sender_name").eq("downloaded", false),
@@ -257,40 +237,6 @@ export async function checkUsernameAvailability(
     current && current.deviceId === deviceId && current.username.toLowerCase() === normalized.toLowerCase(),
   );
 
-  // First try atomic Supabase RPC
-  try {
-    const { data, error } = await supabase.rpc("check_username_availability", {
-      p_username: normalized,
-      p_device_id: deviceId,
-    });
-
-    if (!error && data && typeof data === "object" && !Array.isArray(data)) {
-      const record = data as Record<string, unknown>;
-      const available = Boolean(record.available);
-      const reason = typeof record.reason === "string"
-        ? record.reason
-        : available ? "Username is available!" : "Username is already taken.";
-
-      let suggestions: string[] = [];
-      if (!available) {
-        const { takenSet } = await gatherTakenUsernamesFallback(normalized.toLowerCase(), deviceId);
-        takenSet.add(normalized.toLowerCase());
-        suggestions = buildUsernameSuggestions(normalized, takenSet);
-      }
-
-      return {
-        available,
-        isCurrentDevice: isCurrent,
-        normalized,
-        reason: isCurrent ? "This is already your registered username." : reason,
-        suggestions,
-        source: "database",
-      };
-    }
-  } catch {
-    // Fall back below
-  }
-
   const { taken, reason, takenSet } = await gatherTakenUsernamesFallback(normalized.toLowerCase(), deviceId);
   if (taken) takenSet.add(normalized.toLowerCase());
 
@@ -332,68 +278,8 @@ export async function registerDeviceIdentity(params: {
   const nowIso = new Date().toISOString();
   const existing = readStoredDeviceIdentitySync();
 
-  let syncedToDb = false;
-
-  try {
-    const { data, error } = await supabase.rpc("register_device_identity", {
-      p_device_id: deviceId,
-      p_username: normalized,
-      p_ip_address: ipAddress,
-      p_avatar_id: avatarId,
-      p_device_label: deviceLabel,
-      p_user_agent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 500) : "",
-    });
-
-    if (!error && data && typeof data === "object" && !Array.isArray(data)) {
-      const payload = data as Record<string, unknown>;
-      if (payload.ok === true) {
-        syncedToDb = true;
-      } else if (payload.ok === false) {
-        const reason = typeof payload.reason === "string" ? payload.reason : "Username unavailable.";
-        const { takenSet } = await gatherTakenUsernamesFallback(normalized.toLowerCase(), deviceId);
-        takenSet.add(normalized.toLowerCase());
-        return {
-          ok: false,
-          reason,
-          suggestions: buildUsernameSuggestions(normalized, takenSet),
-        };
-      }
-    }
-  } catch {
-    // Try direct table upsert if RPC is missing
-  }
-
-  if (!syncedToDb) {
-    try {
-      const { error } = await supabase.from("registered_devices").upsert(
-        {
-          device_id: deviceId,
-          username: normalized,
-          ip_address: ipAddress,
-          avatar_id: avatarId,
-          device_label: deviceLabel,
-          user_agent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 500) : "",
-          last_seen_at: nowIso,
-          updated_at: nowIso,
-        },
-        { onConflict: "device_id" },
-      );
-
-      if (!error) {
-        syncedToDb = true;
-      } else if (error.code === "23505") {
-        const { takenSet } = await gatherTakenUsernamesFallback(normalized.toLowerCase(), deviceId);
-        takenSet.add(normalized.toLowerCase());
-        return {
-          ok: false,
-          reason: "This username is already taken by another device.",
-          suggestions: buildUsernameSuggestions(normalized, takenSet),
-        };
-      }
-    } catch {
-      // Fallback to local device storage if table hasn't been migrated yet
-    }
-  }
+  // Device identities are stored locally; no registered_devices table or registration RPC exists in the live schema.
+  const syncedToDb = false;
 
   const identity: DeviceIdentity = {
     deviceId,
@@ -442,30 +328,6 @@ export async function listRegisteredDevices(limit = 16): Promise<RegisteredDevic
     }
   } catch {
     // Ignore transient telemetry query failures
-  }
-
-  // Primary: registered_devices table when migration is deployed (never select/expose IP address publicly)
-  try {
-    const { data, error } = await supabase
-      .from("registered_devices")
-      .select("id, device_id, username, avatar_id, device_label, last_seen_at")
-      .order("last_seen_at", { ascending: false })
-      .limit(limit);
-
-    if (!error && data && data.length > 0) {
-      return data.map((row) => ({
-        id: row.id,
-        deviceId: row.device_id,
-        username: row.username,
-        ipAddress: null,
-        avatarId: row.avatar_id || "avatar-1",
-        deviceLabel: row.device_label,
-        lastSeenAt: row.last_seen_at,
-        transferCount: countsMap.get(row.username.trim().toLowerCase())?.count ?? 0,
-      }));
-    }
-  } catch {
-    // Table not yet migrated; build purely from real DB transfer activity below
   }
 
   // Pure real-time DB activity from pending_transfers + transfer_events (zero mock data)

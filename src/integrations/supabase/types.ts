@@ -339,6 +339,34 @@ export type Database = {
         }
         Relationships: []
       }
+      transfer_ratings: {
+        Row: {
+          created_at: string
+          id: string
+          rater_role: string
+          rating: number
+          transfer_reference: string | null
+          username: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          rater_role?: string
+          rating: number
+          transfer_reference?: string | null
+          username: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          rater_role?: string
+          rating?: number
+          transfer_reference?: string | null
+          username?: string
+        }
+        Relationships: []
+      }
       user_files: {
         Row: {
           created_at: string
@@ -399,6 +427,10 @@ export type Database = {
         Returns: number
       }
       get_site_analytics: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_transfer_rating_dashboard: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
